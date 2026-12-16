@@ -1,5 +1,5 @@
 import { ScrapeOptions, ScrapeResult } from "@/types/scraper";
-import { scrapeUrl as standardScrapeUrl, parseHtmlContent } from "@/lib/scraper";
+import { scrapeUrl as standardScrapeUrl, parseHtmlContent, looksBlocked } from "@/lib/scraper";
 import { assertPublicUrl } from "@/lib/security/url-guard";
 import { safeRequest } from "@/lib/security/safe-http";
 import { logger } from "@/lib/logger";
@@ -123,7 +123,25 @@ export async function scrapeUrlAdvanced(
         });
 
         const page = await context.newPage();
-        await page.goto(target, { waitUntil: "networkidle", timeout: Math.min(options.timeoutMs || 30000, 60000) });
+        const navResponse = await page.goto(target, {
+          waitUntil: "networkidle",
+          timeout: Math.min(options.timeoutMs || 30000, 60000),
+        });
+        const navStatus: number = navResponse?.status?.() ?? 200;
+        if (navStatus >= 400) {
+          const blocked = looksBlocked(navStatus, await page.content().catch(() => ""));
+          return {
+            success: false,
+            errorCode: blocked ? "blocked" : navStatus === 404 || navStatus === 410 ? "not_found" : "http_error",
+            error: blocked
+              ? `The website blocked automated access (HTTP ${navStatus}). Its content could not be read.`
+              : `The website responded with HTTP ${navStatus}.`,
+            httpStatus: navStatus,
+            fetchMethod: "browser",
+            finalUrl: page.url() || target,
+            fetchedAt: new Date().toISOString(),
+          };
+        }
 
         if (options.waitForSelector) {
           try {
@@ -148,8 +166,20 @@ export async function scrapeUrlAdvanced(
           screenshotBase64 = buffer.toString("base64");
         }
 
-        const parsedResult = parseHtmlContent(renderedHtml, target, options);
-        return { ...parsedResult, screenshotBase64 };
+        const finalUrl = page.url() || target;
+        const fetchedAt = new Date().toISOString();
+        if (looksBlocked(200, renderedHtml)) {
+          return {
+            success: false,
+            errorCode: "blocked",
+            error: "The website blocked automated access. Its content could not be read.",
+            fetchMethod: "browser",
+            finalUrl,
+            fetchedAt,
+          };
+        }
+        const parsedResult = parseHtmlContent(renderedHtml, finalUrl, { ...options, fetchMethod: "browser" });
+        return { ...parsedResult, fetchMethod: "browser", fetchedAt, screenshotBase64 };
       }
     } catch (err) {
       logger.warn("playwright.render_failed", { error: err });

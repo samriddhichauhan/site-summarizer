@@ -1,11 +1,12 @@
 import * as cheerio from "cheerio";
+import { createHash } from "node:crypto";
+import { cleanHtmlForReadability, extractPageText, normalizeText } from "@/lib/html-cleaner";
 import { DEFAULT_FETCH_TIMEOUT_MS, safeGet, toFetchError } from "@/lib/security/safe-http";
 import { UrlSafetyError } from "@/lib/security/url-guard";
 import { logger } from "@/lib/logger";
 import { Readability } from "@mozilla/readability";
 import { JSDOM } from "jsdom";
 import {
-  ExtractedArticle,
   ExtractedCodeBlock,
   ExtractedFAQ,
   ExtractedHeading,
@@ -14,6 +15,7 @@ import {
   ExtractedSocialLink,
   ExtractedTable,
   ExtractedSmartData,
+  ScrapeErrorCode,
   ScrapeOptions,
   ScrapeResult,
 } from "@/types/scraper";
@@ -29,173 +31,199 @@ function getRandomUserAgent(): string {
   return BROWSER_USER_AGENTS[Math.floor(Math.random() * BROWSER_USER_AGENTS.length)];
 }
 
+const MIN_ARTICLE_CHARS = 100;
+const MIN_PAGE_CHARS = 40;
+const MAX_STORED_TEXT = 200_000;
+
+const HTML_CONTENT_TYPES = ["text/html", "application/xhtml+xml", "application/xml", "text/xml", "text/plain"];
+
+// Markers of bot-protection / challenge pages (Cloudflare, Akamai, PerimeterX, Imperva, DataDome, ...).
+const CHALLENGE_MARKERS = [
+  /cf-browser-verification|cf-chl-|challenge-platform|__cf_chl_/i,
+  /_Incapsula_Resource|incapsula incident/i,
+  /px-captcha|perimeterx/i,
+  /datadome|geo\.captcha-delivery\.com/i,
+  /<title>\s*(just a moment\.\.\.|attention required|access denied|are you a robot\??|robot check|security check)/i,
+  /verify (that )?you are (a )?human|enable javascript and cookies to continue/i,
+];
+
+export function sha256(text: string): string {
+  return createHash("sha256").update(text).digest("hex");
+}
+
+function headerValue(headers: Record<string, unknown> | undefined, name: string): string | undefined {
+  const v = headers?.[name] ?? headers?.[name.toLowerCase()];
+  if (Array.isArray(v)) return String(v[0]);
+  return v == null ? undefined : String(v);
+}
+
+/** True when the response looks like an anti-bot challenge rather than the real page. */
+export function looksBlocked(status: number, html: string): boolean {
+  if (status === 401 || status === 403 || status === 429) return true;
+  const sample = html.slice(0, 50_000);
+  if (!CHALLENGE_MARKERS.some((re) => re.test(sample))) return false;
+  // A real page that merely mentions "captcha" has plenty of text; challenge pages have almost none.
+  const visible = sample.replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>|<[^>]+>/gi, " ").replace(/\s+/g, " ").trim();
+  return status >= 500 || visible.length < 2_000;
+}
+
+function failure(
+  errorCode: ScrapeErrorCode,
+  error: string,
+  extra: Partial<ScrapeResult> = {}
+): ScrapeResult {
+  return { success: false, errorCode, error, ...extra };
+}
+
 /**
  * Fetches and parses a page. Unsafe targets (private/internal addresses, bad
- * schemes) throw a UrlSafetyError; ordinary fetch failures are returned as
- * `{ success: false, error }` with a client-safe message.
+ * schemes) throw a UrlSafetyError; every other problem is returned as
+ * `{ success: false, errorCode, error }` with a client-safe message.
  */
 export async function scrapeUrl(urlStr: string, options: ScrapeOptions = {}): Promise<ScrapeResult> {
   const timeoutMs = Math.min(options.timeoutMs || DEFAULT_FETCH_TIMEOUT_MS, 60_000);
+  const fetchedAt = new Date().toISOString();
 
+  let response: Awaited<ReturnType<typeof safeGet>>;
   try {
-    const response = await safeGet(urlStr, {
+    response = await safeGet(urlStr, {
       timeoutMs,
       headers: {
         "User-Agent": getRandomUserAgent(),
-        Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8",
+        Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
         "Accept-Language": "en-US,en;q=0.9",
         "Cache-Control": "no-cache",
         Pragma: "no-cache",
         ...options.customHeaders,
       },
     });
-
-    if (response.status >= 400) {
-      return { success: false, error: `The website responded with HTTP ${response.status}.` };
-    }
-
-    const html = response.body;
-    if (!html || !html.trim()) {
-      return {
-        success: false,
-        error: "Received empty or non-text response from web server.",
-      };
-    }
-
-    return parseHtmlContent(html, response.url, options);
   } catch (error: unknown) {
     if (error instanceof UrlSafetyError) throw error;
     const safe = toFetchError(error);
     logger.warn("scraper.fetch_failed", { code: safe.code, error });
-    return { success: false, error: safe.message };
+    const code: ScrapeErrorCode = safe.code === "upstream_timeout" ? "timeout" : "fetch_failed";
+    return failure(code, safe.message, { fetchMethod: "static", fetchedAt });
   }
+
+  const contentType = headerValue(response.headers, "content-type")?.split(";")[0].trim().toLowerCase();
+  const meta = { httpStatus: response.status, contentType, finalUrl: response.url, fetchMethod: "static" as const, fetchedAt };
+  const html = response.body || "";
+
+  if (looksBlocked(response.status, html)) {
+    return failure(
+      "blocked",
+      `The website blocked automated access (HTTP ${response.status}). Its content could not be read.`,
+      meta
+    );
+  }
+  if (response.status === 404 || response.status === 410) {
+    return failure("not_found", `The page was not found (HTTP ${response.status}).`, meta);
+  }
+  if (response.status >= 400) {
+    return failure("http_error", `The website responded with HTTP ${response.status}.`, meta);
+  }
+  if (contentType && !HTML_CONTENT_TYPES.includes(contentType)) {
+    return failure(
+      "unsupported_content",
+      `The URL returned ${contentType}, not a web page. Only HTML pages can be scraped.`,
+      meta
+    );
+  }
+  if (!html.trim()) {
+    return failure("empty_content", "The website returned an empty page.", meta);
+  }
+
+  const parsed = parseHtmlContent(html, response.url, { ...options, fetchMethod: "static" });
+  return { ...meta, ...parsed };
 }
 
+/** @deprecated Kept for compatibility; use cleanHtmlForReadability. */
 export function preprocessHtmlForJsdom(html: string): string {
-  if (!html) return "";
-  return html
-    .replace(/<script\b[^<]*>([\s\S]*?)<\/script>/gi, "")
-    .replace(/<style\b[^<]*>([\s\S]*?)<\/style>/gi, "")
-    .replace(/<svg\b[^<]*>([\s\S]*?)<\/svg>/gi, "")
-    .replace(/<iframe\b[^<]*>([\s\S]*?)<\/iframe>/gi, "")
-    .replace(/<noscript\b[^<]*>([\s\S]*?)<\/noscript>/gi, "");
+  return html ? cleanHtmlForReadability(html) : "";
 }
 
+/**
+ * Parses fetched HTML into an article. Never invents content: if a page has no
+ * readable text, the result is a failure with errorCode "empty_content".
+ */
 export function parseHtmlContent(html: string, urlStr: string, options: ScrapeOptions = {}): ScrapeResult {
-  const domainName = extractDomain(urlStr);
-
-  // Preprocess HTML to strip heavy tags that aren't needed by readability (saves CPU & memory in JSDOM)
-  const cleanHtml = preprocessHtmlForJsdom(html);
-
-  // Primary Parser: Mozilla Readability
-  const dom = new JSDOM(cleanHtml, { url: urlStr });
-  const reader = new Readability(dom.window.document);
-  const article = reader.parse();
-
-    // Secondary Parser & Smart Data Extractor: Cheerio DOM Engine
-    const $ = cheerio.load(html);
-    const smartData = extractSmartData($, urlStr, domainName, article);
-
-    if (article && article.textContent && article.textContent.trim().length > 100) {
-      const cleanContent = cleanExtractedText(article.textContent);
-      const wordCount = calculateWordCount(cleanContent);
-      const readingTime = calculateReadingTime(wordCount);
-
-      return {
-        success: true,
-        article: {
-          title: (article.title || smartData.title || "Untitled Article").trim(),
-          content: article.content || cleanContent,
-          textContent: cleanContent,
-          excerpt: article.excerpt || smartData.description || undefined,
-          byline: article.byline || smartData.author || undefined,
-          domainName,
-          articleImage: smartData.images[0]?.src || undefined,
-          wordCount,
-          readingTime,
-          smartData,
-        },
-      };
-    }
-
-    // Cheerio Fallback for non-standard HTML
-    const fallbackTitle = $("title").text().trim() || $("h1").first().text().trim() || "Untitled Article";
-    const bodyClone = $("body").clone();
-    bodyClone.find("script, style, nav, footer, header, noscript, iframe, svg, [role='banner']").remove();
-    const cleanContent = cleanExtractedText(bodyClone.text());
-    const wordCount = calculateWordCount(cleanContent);
-    const readingTime = calculateReadingTime(wordCount);
-
-    if (!cleanContent || cleanContent.length < 50) {
-      // Build a fallback content representation from page title, description, headings, images, and links
-      const fallbackTitleText = fallbackTitle || smartData.title || "Untitled Web Asset";
-      const parts: string[] = [];
-      parts.push(`# ${fallbackTitleText}`);
-      
-      if (smartData.description) {
-        parts.push(`**Description:** ${smartData.description}`);
-      } else {
-        parts.push(`**Description:** Interactive visual portfolio, animation gallery, or template page.`);
-      }
-      
-      if (smartData.headings && smartData.headings.length > 0) {
-        parts.push(`## Section Outlines`);
-        smartData.headings.forEach((h) => {
-          parts.push(`- ${h.text}`);
-        });
-      }
-      
-      if (smartData.images && smartData.images.length > 0) {
-        parts.push(`## Visual Assets & Templates`);
-        parts.push(`Discovered ${smartData.images.length} images/animation templates:`);
-        smartData.images.slice(0, 10).forEach((img, idx) => {
-          parts.push(`- Asset ${idx + 1}: [Image Link](${img.src}) ${img.alt ? `(Label: ${img.alt})` : ""}`);
-        });
-      }
-      
-      if (smartData.links && smartData.links.length > 0) {
-        parts.push(`## Interactive References`);
-        parts.push(`Discovered links:`);
-        smartData.links.slice(0, 15).forEach((link) => {
-          parts.push(`- [${link.text || "Direct Link"}](${link.href})`);
-        });
-      }
-
-      const generatedContent = parts.join("\n\n");
-      const generatedWordCount = calculateWordCount(generatedContent);
-      const generatedReadingTime = calculateReadingTime(generatedWordCount);
-
-      return {
-        success: true,
-        article: {
-          title: fallbackTitleText,
-          content: generatedContent,
-          textContent: generatedContent,
-          excerpt: smartData.description || undefined,
-          domainName,
-          articleImage: smartData.images[0]?.src || undefined,
-          wordCount: generatedWordCount,
-          readingTime: generatedReadingTime,
-          smartData,
-        },
-      };
-    }
-
-    return {
-      success: true,
-      article: {
-        title: fallbackTitle,
-        content: cleanContent,
-        textContent: cleanContent,
-        excerpt: smartData.description || undefined,
-        domainName,
-        articleImage: smartData.images[0]?.src || undefined,
-        wordCount,
-        readingTime,
-        smartData,
-      },
-    };
+  const fetchMethod = options.fetchMethod;
+  if (!html || !html.trim()) {
+    return failure("empty_content", "The website returned an empty page.", { fetchMethod, finalUrl: urlStr });
   }
+
+  const domainName = extractDomain(urlStr);
+  const warnings: string[] = [];
+
+  let $: cheerio.CheerioAPI;
+  try {
+    $ = cheerio.load(html);
+  } catch (err) {
+    logger.warn("scraper.parse_failed", { stage: "cheerio", error: err });
+    return failure("parse_failed", "The page's HTML could not be parsed.", { fetchMethod, finalUrl: urlStr });
+  }
+
+  // Primary parser: Mozilla Readability on HTML with ads, banners and hidden nodes removed.
+  let article: ReturnType<Readability["parse"]> = null;
+  try {
+    const dom = new JSDOM(cleanHtmlForReadability(html), { url: urlStr });
+    article = new Readability(dom.window.document).parse();
+  } catch (err) {
+    warnings.push("The page's HTML is malformed; content was read with a simpler parser.");
+    logger.warn("scraper.parse_failed", { stage: "readability", error: err });
+  }
+
+  const smartData = extractSmartData($, urlStr, domainName, article);
+  let pageText = "";
+  try {
+    pageText = extractPageText(html);
+  } catch (err) {
+    logger.warn("scraper.parse_failed", { stage: "page_text", error: err });
+  }
+
+  const readable = article?.textContent ? normalizeText(article.textContent) : "";
+  const title = (article?.title || smartData.title || "").trim() || "Untitled page";
+
+  let textContent: string;
+  let content: string;
+  if (readable.length >= MIN_ARTICLE_CHARS) {
+    textContent = readable;
+    content = article?.content || readable;
+  } else if (pageText.length >= MIN_PAGE_CHARS) {
+    // Not an article layout (listing, landing page, ...): use the page's own visible text.
+    textContent = pageText;
+    content = pageText;
+    if (pageText.length < 500) warnings.push("The page has very little readable text.");
+  } else {
+    return failure(
+      "empty_content",
+      "The page has no readable text content. It may need JavaScript to render, or be an image/video-only page.",
+      { fetchMethod, finalUrl: urlStr, warnings }
+    );
+  }
+
+  const wordCount = calculateWordCount(textContent);
+  return {
+    success: true,
+    finalUrl: urlStr,
+    fetchMethod,
+    warnings: warnings.length ? warnings : undefined,
+    article: {
+      title,
+      content,
+      textContent,
+      pageText: (pageText || textContent).slice(0, MAX_STORED_TEXT),
+      contentHash: sha256(textContent),
+      excerpt: article?.excerpt || smartData.description || undefined,
+      byline: article?.byline || smartData.author || undefined,
+      domainName,
+      articleImage: smartData.images[0]?.src || undefined,
+      wordCount,
+      readingTime: calculateReadingTime(wordCount),
+      smartData,
+    },
+  };
+}
 
 function extractSmartData(
   $: cheerio.CheerioAPI,
@@ -394,13 +422,4 @@ function extractSmartData(
     codeBlocks: codeBlocks.slice(0, 15),
     faqs: faqs.slice(0, 10),
   };
-}
-
-function cleanExtractedText(text: string): string {
-  return text
-    .replace(/\r\n/g, "\n")
-    .replace(/\t/g, " ")
-    .replace(/[ \t]{2,}/g, " ")
-    .replace(/\n{3,}/g, "\n\n")
-    .trim();
 }

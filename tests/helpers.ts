@@ -54,3 +54,20 @@ export async function resetAuthTables() {
   await prisma.apiKey.deleteMany();
   await prisma.integrationConfig.deleteMany();
 }
+
+export async function resetContentTables() {
+  await prisma.extractionRecord.deleteMany();
+  await prisma.scrapeRecord.deleteMany();
+  await prisma.chatMessage.deleteMany();
+  await prisma.note.deleteMany();
+}
+
+/** Axios-style response for mocking axios.get in scraper tests. */
+export function htmlResponse(body: string, status = 200, contentType = "text/html; charset=utf-8") {
+  return { status, headers: { "content-type": contentType }, data: body };
+}
+
+/** The error the Ollama client throws when the Ollama server is not running. */
+export function ollamaDownError() {
+  return Object.assign(new TypeError("fetch failed"), { cause: { code: "ECONNREFUSED" } });
+}

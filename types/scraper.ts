@@ -1,5 +1,7 @@
 export interface ScrapeOptions {
   timeoutMs?: number;
+  /** Set by the caller that did the fetch, so parse results carry it. */
+  fetchMethod?: "static" | "browser";
   customHeaders?: Record<string, string>;
 }
 
@@ -60,7 +62,12 @@ export interface ExtractedSmartData {
 export interface ExtractedArticle {
   title: string;
   content: string;
+  /** Readable main text (article body), cleaned. */
   textContent: string;
+  /** Visible text of the whole page minus boilerplate. Used for listing extraction. */
+  pageText?: string;
+  /** SHA-256 of textContent, for duplicate detection. */
+  contentHash?: string;
   excerpt?: string;
   byline?: string;
   domainName: string;
@@ -70,8 +77,31 @@ export interface ExtractedArticle {
   smartData?: ExtractedSmartData;
 }
 
+export type ScrapeErrorCode =
+  | "blocked"
+  | "not_found"
+  | "http_error"
+  | "timeout"
+  | "unsupported_content"
+  | "empty_content"
+  | "parse_failed"
+  | "fetch_failed";
+
 export interface ScrapeResult {
   success: boolean;
   article?: ExtractedArticle;
+  /** Client-safe message when success is false. */
   error?: string;
+  errorCode?: ScrapeErrorCode;
+  httpStatus?: number;
+  contentType?: string;
+  /** URL the content was read from, after redirects. */
+  finalUrl?: string;
+  fetchMethod?: "static" | "browser";
+  /** Non-fatal notes about content quality (e.g. "little readable text"). */
+  warnings?: string[];
+  /** ScrapeRecord id when the attempt was recorded. */
+  scrapeId?: number;
+  /** ISO time the page was fetched. */
+  fetchedAt?: string;
 }
