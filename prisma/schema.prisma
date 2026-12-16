@@ -69,11 +69,14 @@ model ChatMessage {
 model ApiKey {
   id            Int        @id @default(autoincrement())
   name          String
-  key           String     @unique
+  keyHash       String     @unique // SHA-256 of the raw key; the raw key is never stored
+  keyPrefix     String     // First characters of the key, safe to display
+  scopes        String     @default("read,write") // Comma-separated: read, write
   rateLimit     Int        @default(60) // Requests per minute
   totalRequests Int        @default(0)
   isActive      Boolean    @default(true)
   lastUsedAt    DateTime?
+  revokedAt     DateTime?
   createdAt     DateTime   @default(now())
   logs          ApiLog[]
 }
