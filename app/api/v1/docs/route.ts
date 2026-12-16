@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
+import { apiRoute } from "@/lib/api/handler";
 
-export async function GET() {
+// Intentionally public: describes the API, exposes no data.
+export const GET = apiRoute({ access: "public", route: "/api/v1/docs" }, async () => {
   const openApiSpec = {
     openapi: "3.0.0",
     info: {
@@ -26,7 +28,9 @@ export async function GET() {
           type: "apiKey",
           in: "header",
           name: "x-api-key",
-          description: "Developer API Key generated from DataForge AI Dashboard",
+          description:
+            "Developer API key created in the DataForge AI dashboard. Also accepted as 'Authorization: Bearer <key>'. " +
+            "Keys have scopes: 'read' (GET requests and /embed) and 'write' (all other changes). Requests without a valid key get 401.",
         },
       },
     },
@@ -111,4 +115,4 @@ export async function GET() {
   };
 
   return NextResponse.json(openApiSpec);
-}
+});

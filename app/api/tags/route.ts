@@ -1,34 +1,18 @@
 import { NextResponse } from "next/server";
+import { apiRoute } from "@/lib/api/handler";
+import { optionalHexColor, readJsonBody, requiredString } from "@/lib/api/validation";
 import { TagService } from "@/services/tag.service";
 
-export async function GET() {
-  try {
-    const tags = await TagService.getAll();
-    return NextResponse.json({ success: true, tags });
-  } catch (error: any) {
-    return NextResponse.json(
-      { success: false, message: error?.message || "Failed to fetch tags." },
-      { status: 500 }
-    );
-  }
-}
+export const GET = apiRoute({ access: "session", route: "/api/tags" }, async () => {
+  const tags = await TagService.getAll();
+  return NextResponse.json({ success: true, tags });
+});
 
-export async function POST(req: Request) {
-  try {
-    const body = await req.json();
-    if (!body?.name?.trim()) {
-      return NextResponse.json(
-        { success: false, message: "Tag name is required." },
-        { status: 400 }
-      );
-    }
-
-    const tag = await TagService.create(body);
-    return NextResponse.json({ success: true, tag });
-  } catch (error: any) {
-    return NextResponse.json(
-      { success: false, message: error?.message || "Failed to create tag." },
-      { status: 500 }
-    );
-  }
-}
+export const POST = apiRoute({ access: "session", route: "/api/tags" }, async ({ req }) => {
+  const body = await readJsonBody(req, { maxBytes: 4 * 1024 });
+  const tag = await TagService.create({
+    name: requiredString(body.name, "name", { max: 50 }),
+    color: optionalHexColor(body.color),
+  });
+  return NextResponse.json({ success: true, tag });
+});

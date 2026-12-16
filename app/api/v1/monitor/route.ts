@@ -1,62 +1,33 @@
 import { NextResponse } from "next/server";
+import { apiRoute } from "@/lib/api/handler";
+import { badRequest } from "@/lib/api/errors";
+import { idParam, optionalInt, optionalString, readJsonBody, requiredId } from "@/lib/api/validation";
 import { MonitoringService } from "@/services/monitoring.service";
 
-export async function GET() {
-  try {
-    const sites = await MonitoringService.listMonitoredSites();
-    return NextResponse.json({ success: true, sites });
-  } catch (error: any) {
-    return NextResponse.json(
-      { success: false, message: error?.message || "Failed to list monitored sites." },
-      { status: 500 }
-    );
+export const GET = apiRoute({ access: "api", route: "/api/v1/monitor" }, async () => {
+  const sites = await MonitoringService.listMonitoredSites();
+  return NextResponse.json({ success: true, sites });
+});
+
+export const POST = apiRoute({ access: "api", route: "/api/v1/monitor" }, async ({ req }) => {
+  const body = await readJsonBody(req, { maxBytes: 16 * 1024 });
+
+  if (body.action === "check") {
+    const checkRes = await MonitoringService.checkSiteChanges(requiredId(body.siteId, "siteId"));
+    return NextResponse.json({ success: true, data: checkRes });
   }
-}
+  if (body.action !== undefined) throw badRequest("'action' must be 'check' or omitted.");
 
-export async function POST(req: Request) {
-  try {
-    const body = await req.json();
+  // The URL is validated (including the SSRF checks) inside addMonitoredSite.
+  const site = await MonitoringService.addMonitoredSite(
+    body.url as string,
+    optionalString(body.name, "name", { max: 200 }),
+    optionalInt(body.frequencyHours, "frequencyHours", { min: 1, max: 720 }) ?? 24
+  );
+  return NextResponse.json({ success: true, site });
+});
 
-    if (body.action === "check") {
-      const { siteId } = body;
-      if (!siteId) {
-        return NextResponse.json({ success: false, message: "Site ID is required for checking." }, { status: 400 });
-      }
-
-      const checkRes = await MonitoringService.checkSiteChanges(Number(siteId));
-      return NextResponse.json({ success: true, data: checkRes });
-    }
-
-    const { url, name, frequencyHours } = body;
-    if (!url) {
-      return NextResponse.json({ success: false, message: "URL is required to monitor site." }, { status: 400 });
-    }
-
-    const site = await MonitoringService.addMonitoredSite(url, name, frequencyHours ? Number(frequencyHours) : 24);
-    return NextResponse.json({ success: true, site });
-  } catch (error: any) {
-    return NextResponse.json(
-      { success: false, message: error?.message || "Failed to monitor site." },
-      { status: 500 }
-    );
-  }
-}
-
-export async function DELETE(req: Request) {
-  try {
-    const { searchParams } = new URL(req.url);
-    const id = Number(searchParams.get("id"));
-
-    if (!id || isNaN(id)) {
-      return NextResponse.json({ success: false, message: "Valid site ID is required." }, { status: 400 });
-    }
-
-    await MonitoringService.deleteMonitoredSite(id);
-    return NextResponse.json({ success: true, message: "Monitored site removed." });
-  } catch (error: any) {
-    return NextResponse.json(
-      { success: false, message: error?.message || "Failed to remove site." },
-      { status: 500 }
-    );
-  }
-}
+export const DELETE = apiRoute({ access: "api", route: "/api/v1/monitor" }, async ({ req }) => {
+  await MonitoringService.deleteMonitoredSite(idParam(new URL(req.url).searchParams.get("id")));
+  return NextResponse.json({ success: true, message: "Monitored site removed." });
+});

@@ -1,65 +1,38 @@
 import { NextResponse } from "next/server";
-import { IntegrationService } from "@/services/integration.service";
+import { apiRoute } from "@/lib/api/handler";
+import { badRequest } from "@/lib/api/errors";
+import { idParam, optionalEnum, optionalObject, readJsonBody, requiredId, requiredString } from "@/lib/api/validation";
+import { INTEGRATION_PROVIDERS, IntegrationService } from "@/services/integration.service";
 
-export async function GET() {
-  try {
-    const integrations = await IntegrationService.listIntegrations();
-    return NextResponse.json({ success: true, integrations });
-  } catch (error: any) {
-    return NextResponse.json(
-      { success: false, message: error?.message || "Failed to list integrations." },
-      { status: 500 }
-    );
+// Integrations hold third-party credentials and send outbound requests, so
+// they are managed from the signed-in dashboard only (API keys are refused).
+
+export const GET = apiRoute({ access: "session", route: "/api/v1/integrations" }, async () => {
+  const integrations = await IntegrationService.listIntegrations();
+  return NextResponse.json({ success: true, integrations });
+});
+
+export const POST = apiRoute({ access: "session", route: "/api/v1/integrations" }, async ({ req }) => {
+  const body = await readJsonBody(req, { maxBytes: 256 * 1024 });
+
+  if (body.action === "trigger") {
+    const res = await IntegrationService.triggerWebhook(requiredId(body.integrationId, "integrationId"), body.data ?? null);
+    return NextResponse.json(res);
   }
-}
+  if (body.action !== undefined) throw badRequest("'action' must be 'trigger' or omitted.");
 
-export async function POST(req: Request) {
-  try {
-    const body = await req.json();
+  const name = requiredString(body.name, "name", { max: 100 });
+  const provider = optionalEnum(body.provider, "provider", INTEGRATION_PROVIDERS);
+  if (!provider) throw badRequest("'provider' is required.");
+  const config = optionalObject(body.config, "config");
+  if (!config) throw badRequest("'config' is required.");
+  if (JSON.stringify(config).length > 8_000) throw badRequest("'config' is too large.");
 
-    if (body.action === "trigger") {
-      const { integrationId, data } = body;
-      if (!integrationId) {
-        return NextResponse.json({ success: false, message: "Integration ID is required." }, { status: 400 });
-      }
+  const integration = await IntegrationService.addIntegration(name, provider, config);
+  return NextResponse.json({ success: true, integration });
+});
 
-      const res = await IntegrationService.triggerWebhook(Number(integrationId), data);
-      return NextResponse.json(res);
-    }
-
-    const { name, provider, config } = body;
-    if (!name || !provider || !config) {
-      return NextResponse.json(
-        { success: false, message: "Name, provider, and config parameters are required." },
-        { status: 400 }
-      );
-    }
-
-    const integration = await IntegrationService.addIntegration(name, provider, config);
-    return NextResponse.json({ success: true, integration });
-  } catch (error: any) {
-    return NextResponse.json(
-      { success: false, message: error?.message || "Failed to configure integration." },
-      { status: 500 }
-    );
-  }
-}
-
-export async function DELETE(req: Request) {
-  try {
-    const { searchParams } = new URL(req.url);
-    const id = Number(searchParams.get("id"));
-
-    if (!id || isNaN(id)) {
-      return NextResponse.json({ success: false, message: "Valid integration ID is required." }, { status: 400 });
-    }
-
-    await IntegrationService.deleteIntegration(id);
-    return NextResponse.json({ success: true, message: "Integration removed successfully." });
-  } catch (error: any) {
-    return NextResponse.json(
-      { success: false, message: error?.message || "Failed to remove integration." },
-      { status: 500 }
-    );
-  }
-}
+export const DELETE = apiRoute({ access: "session", route: "/api/v1/integrations" }, async ({ req }) => {
+  await IntegrationService.deleteIntegration(idParam(new URL(req.url).searchParams.get("id")));
+  return NextResponse.json({ success: true, message: "Integration removed successfully." });
+});

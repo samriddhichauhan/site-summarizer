@@ -1,52 +1,29 @@
 import { NextResponse } from "next/server";
+import { apiRoute } from "@/lib/api/handler";
+import { MAX_ID, optionalEnum, optionalInt, optionalString } from "@/lib/api/validation";
 import { NoteService } from "@/services/note.service";
 
-export async function GET(req: Request) {
-  try {
-    const { searchParams } = new URL(req.url);
+const SORT_OPTIONS = ["newest", "oldest", "title", "readingTime"] as const;
 
-    if (searchParams.get("stats") === "true") {
-      const stats = await NoteService.getStats();
-      return NextResponse.json({ success: true, stats });
-    }
+export const GET = apiRoute({ access: "session", route: "/api/notes" }, async ({ req }) => {
+  const { searchParams } = new URL(req.url);
 
-    const search = searchParams.get("search") || undefined;
-    const collectionId = searchParams.get("collectionId")
-      ? Number(searchParams.get("collectionId"))
-      : undefined;
-    const tag = searchParams.get("tag") || undefined;
-    const isFavoriteParam = searchParams.get("isFavorite");
-    const isFavorite =
-      isFavoriteParam === "true"
-        ? true
-        : isFavoriteParam === "false"
-        ? false
-        : undefined;
-
-    const difficulty = searchParams.get("difficulty") || undefined;
-    const isSemantic = searchParams.get("semantic") === "true";
-    const sortBy = (searchParams.get("sortBy") as any) || "newest";
-
-    const notes = await NoteService.getAllNotes({
-      search,
-      collectionId,
-      tag,
-      isFavorite,
-      difficulty,
-      isSemantic,
-      sortBy,
-    });
-
-    return NextResponse.json(notes);
-  } catch (error: any) {
-    console.error("GET NOTES ERROR:", error);
-    return NextResponse.json(
-      {
-        success: false,
-        message: "Failed to fetch notes.",
-        error: error?.message,
-      },
-      { status: 500 }
-    );
+  if (searchParams.get("stats") === "true") {
+    const stats = await NoteService.getStats();
+    return NextResponse.json({ success: true, stats });
   }
-}
+
+  const isFavoriteParam = searchParams.get("isFavorite");
+  const notes = await NoteService.getAllNotes({
+    search: optionalString(searchParams.get("search"), "search", { max: 500 }),
+    collectionId: optionalInt(searchParams.get("collectionId"), "collectionId", { min: 1, max: MAX_ID }),
+    tag: optionalString(searchParams.get("tag"), "tag", { max: 100 }),
+    isFavorite: isFavoriteParam === "true" ? true : isFavoriteParam === "false" ? false : undefined,
+    difficulty: optionalString(searchParams.get("difficulty"), "difficulty", { max: 30 }) as any,
+    isSemantic: searchParams.get("semantic") === "true",
+    sortBy: optionalEnum(searchParams.get("sortBy"), "sortBy", SORT_OPTIONS) ?? "newest",
+  });
+
+  // Response shape kept as a bare array for the existing dashboard.
+  return NextResponse.json(notes);
+});

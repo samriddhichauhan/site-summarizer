@@ -1,95 +1,56 @@
-import { NextResponse } from "next/server";
+import { apiRoute } from "@/lib/api/handler";
+import { notFound } from "@/lib/api/errors";
+import { optionalModel, readJsonBody, requiredId, requiredString } from "@/lib/api/validation";
+import { logger } from "@/lib/logger";
 import { NoteService } from "@/services/note.service";
 import { ChatService } from "@/services/chat.service";
 import { streamArticleChat } from "@/lib/ollama";
 
-export async function POST(req: Request) {
-  try {
-    const { noteId, message, model } = await req.json();
+export const POST = apiRoute({ access: "session", route: "/api/chat" }, async ({ req, requestId }) => {
+  const body = await readJsonBody(req, { maxBytes: 32 * 1024 });
+  const noteId = requiredId(body.noteId, "noteId");
+  const message = requiredString(body.message, "message", { max: 4_000 });
+  const model = optionalModel(body.model);
 
-    if (!noteId || !message?.trim()) {
-      return NextResponse.json(
-        { success: false, message: "Note ID and message are required." },
-        { status: 400 }
-      );
-    }
+  const note = await NoteService.findById(noteId);
+  if (!note) throw notFound("Article note not found.");
 
-    const note = await NoteService.findById(Number(noteId));
-    if (!note) {
-      return NextResponse.json(
-        { success: false, message: "Article note not found." },
-        { status: 404 }
-      );
-    }
+  // 1. Save the user message
+  await ChatService.saveMessage({ noteId: note.id, role: "user", content: message });
 
-    const trimmedUserMsg = message.trim();
+  // 2. Earlier conversation, without the message just saved
+  const history = await ChatService.getHistory(note.id);
+  const pastHistory = history.slice(0, -1).map((m) => ({ role: m.role, content: m.content }));
 
-    // 1. Save user message in Prisma DB
-    await ChatService.saveMessage({
-      noteId: note.id,
-      role: "user",
-      content: trimmedUserMsg,
-    });
+  // 3. Stream the answer
+  const encoder = new TextEncoder();
+  let fullAssistantResponse = "";
 
-    // 2. Fetch recent conversation history
-    const history = await ChatService.getHistory(note.id);
-    // Exclude the message we just saved to pass clean history
-    const pastHistory = history
-      .slice(0, -1)
-      .map((m) => ({ role: m.role, content: m.content }));
-
-    // 3. Setup Streaming Response
-    const encoder = new TextEncoder();
-    let fullAssistantResponse = "";
-
-    const customStream = new ReadableStream({
-      async start(controller) {
-        try {
-          const generator = streamArticleChat(
-            note.content,
-            note.title,
-            pastHistory,
-            trimmedUserMsg,
-            model
-          );
-
-          for await (const chunk of generator) {
-            fullAssistantResponse += chunk;
-            controller.enqueue(encoder.encode(chunk));
-          }
-
-          // 4. Save full assistant response once finished
-          if (fullAssistantResponse.trim()) {
-            await ChatService.saveMessage({
-              noteId: note.id,
-              role: "assistant",
-              content: fullAssistantResponse,
-            });
-          }
-
-          controller.close();
-        } catch (err) {
-          console.error("Stream controller error:", err);
-          controller.error(err);
+  const stream = new ReadableStream({
+    async start(controller) {
+      try {
+        for await (const chunk of streamArticleChat(note.content, note.title, pastHistory, message, model)) {
+          fullAssistantResponse += chunk;
+          controller.enqueue(encoder.encode(chunk));
         }
-      },
-    });
 
-    return new Response(customStream, {
-      headers: {
-        "Content-Type": "text/event-stream; charset=utf-8",
-        "Cache-Control": "no-cache",
-        Connection: "keep-alive",
-      },
-    });
-  } catch (error: any) {
-    console.error("Chat API Error:", error);
-    return NextResponse.json(
-      {
-        success: false,
-        message: error?.message || "Failed to process chat message.",
-      },
-      { status: 500 }
-    );
-  }
-}
+        // 4. Save the full assistant answer
+        if (fullAssistantResponse.trim()) {
+          await ChatService.saveMessage({ noteId: note.id, role: "assistant", content: fullAssistantResponse });
+        }
+        controller.close();
+      } catch (err) {
+        logger.error("chat.stream_failed", { requestId, noteId: note.id, error: err });
+        controller.error(new Error("Chat stream failed."));
+      }
+    },
+  });
+
+  return new Response(stream, {
+    headers: {
+      "Content-Type": "text/event-stream; charset=utf-8",
+      "Cache-Control": "no-cache",
+      Connection: "keep-alive",
+    },
+  });
+});

@@ -1,4 +1,6 @@
 import { NextResponse } from "next/server";
+import { apiRoute } from "@/lib/api/handler";
+import { optionalEnum } from "@/lib/api/validation";
 import { NoteService } from "@/services/note.service";
 import {
   generateCSV,
@@ -9,10 +11,11 @@ import {
   generateSQL,
 } from "@/lib/utils";
 
-export async function GET(req: Request) {
-  try {
+const FORMATS = ["json", "csv", "excel", "xlsx", "sql", "parquet", "jsonl", "markdown", "md"] as const;
+
+export const GET = apiRoute({ access: "api", route: "/api/v1/export" }, async ({ req }) => {
     const { searchParams } = new URL(req.url);
-    const format = (searchParams.get("format") || "json").toLowerCase();
+    const format = optionalEnum(searchParams.get("format")?.toLowerCase(), "format", FORMATS) ?? "json";
 
     const notes = await NoteService.getAllNotes();
 
@@ -81,10 +84,4 @@ export async function GET(req: Request) {
       count: notes.length,
       data: notes,
     });
-  } catch (error: any) {
-    return NextResponse.json(
-      { success: false, message: error?.message || "Failed to export data." },
-      { status: 500 }
-    );
-  }
-}
+});

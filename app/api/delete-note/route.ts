@@ -1,32 +1,15 @@
 import { NextResponse } from "next/server";
+import { apiRoute } from "@/lib/api/handler";
+import { badRequest } from "@/lib/api/errors";
+import { MAX_ID, optionalInt, optionalString, readJsonBody } from "@/lib/api/validation";
 import { NoteService } from "@/services/note.service";
 
-export async function POST(req: Request) {
-  try {
-    const { url, id } = await req.json();
+export const POST = apiRoute({ access: "session", route: "/api/delete-note" }, async ({ req }) => {
+  const body = await readJsonBody(req, { maxBytes: 8 * 1024 });
+  const id = optionalInt(body.id, "id", { min: 1, max: MAX_ID });
+  const url = optionalString(body.url, "url", { max: 2048 });
+  if (id === undefined && !url) throw badRequest("Note URL or ID is required.");
 
-    if (!url && !id) {
-      return NextResponse.json(
-        { success: false, message: "Note URL or ID is required." },
-        { status: 400 }
-      );
-    }
-
-    const target = id ? Number(id) : url;
-    await NoteService.deleteNote(target);
-
-    return NextResponse.json({
-      success: true,
-      message: "Note deleted successfully.",
-    });
-  } catch (error: any) {
-    console.error("Delete note error:", error);
-    return NextResponse.json(
-      {
-        success: false,
-        message: error?.message || "Failed to delete note.",
-      },
-      { status: 500 }
-    );
-  }
-}
+  await NoteService.deleteNote(id ?? (url as string));
+  return NextResponse.json({ success: true, message: "Note deleted successfully." });
+});

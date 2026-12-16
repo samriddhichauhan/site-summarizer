@@ -1,65 +1,46 @@
 import { NextResponse } from "next/server";
-import { ApiKeyService } from "@/services/api-key.service";
+import { apiRoute } from "@/lib/api/handler";
+import { badRequest } from "@/lib/api/errors";
+import { idParam, optionalInt, optionalStringArray, readJsonBody, requiredString } from "@/lib/api/validation";
+import { API_KEY_SCOPES, ApiKeyService, type ApiKeyScope } from "@/services/api-key.service";
 
-export async function GET() {
-  try {
-    const keys = await ApiKeyService.listKeys();
-    const logs = await ApiKeyService.getLogs(50);
+// API keys can only be managed from the signed-in dashboard. An API key can
+// never list, create or revoke keys, so a leaked key cannot mint new ones.
 
-    return NextResponse.json({
-      success: true,
-      keys,
-      recentLogs: logs,
-    });
-  } catch (error: any) {
-    return NextResponse.json(
-      { success: false, message: error?.message || "Failed to list API keys." },
-      { status: 500 }
-    );
-  }
-}
+export const GET = apiRoute({ access: "session", route: "/api/v1/keys" }, async () => {
+  const keys = await ApiKeyService.listKeys();
+  const logs = await ApiKeyService.getLogs(50);
+  return NextResponse.json({ success: true, keys, recentLogs: logs });
+});
 
-export async function POST(req: Request) {
-  try {
-    const { name, rateLimit } = await req.json();
-
-    if (!name || typeof name !== "string") {
-      return NextResponse.json(
-        { success: false, message: "Key name string is required." },
-        { status: 400 }
-      );
+export const POST = apiRoute({ access: "session", route: "/api/v1/keys" }, async ({ req }) => {
+  const body = await readJsonBody(req, { maxBytes: 4 * 1024 });
+  const name = requiredString(body.name, "name", { max: 100 });
+  const rateLimit = optionalInt(body.rateLimit, "rateLimit", { min: 10, max: 1000 }) ?? 60;
+  const scopeInput = optionalStringArray(body.scopes, "scopes", { maxItems: 5, maxLength: 20 });
+  if (scopeInput) {
+    const invalid = scopeInput.filter((s) => !(API_KEY_SCOPES as readonly string[]).includes(s));
+    if (invalid.length || scopeInput.length === 0) {
+      throw badRequest(`'scopes' must be a non-empty list of: ${API_KEY_SCOPES.join(", ")}.`);
     }
-
-    const keyResult = await ApiKeyService.createKey(name, rateLimit ? Number(rateLimit) : 60);
-
-    return NextResponse.json({
-      success: true,
-      message: "API key generated successfully.",
-      apiKey: keyResult,
-    });
-  } catch (error: any) {
-    return NextResponse.json(
-      { success: false, message: error?.message || "Failed to create API key." },
-      { status: 500 }
-    );
   }
-}
 
-export async function DELETE(req: Request) {
-  try {
-    const { searchParams } = new URL(req.url);
-    const id = Number(searchParams.get("id"));
+  const { apiKey, rawKey } = await ApiKeyService.createKey({
+    name,
+    rateLimit,
+    scopes: scopeInput as ApiKeyScope[] | undefined,
+  });
 
-    if (!id || isNaN(id)) {
-      return NextResponse.json({ success: false, message: "Valid API key ID is required." }, { status: 400 });
-    }
+  const response = NextResponse.json({
+    success: true,
+    message: "API key generated. Copy it now: it will not be shown again.",
+    apiKey: { ...apiKey, rawKey },
+  });
+  response.headers.set("Cache-Control", "no-store");
+  return response;
+});
 
-    await ApiKeyService.revokeKey(id);
-    return NextResponse.json({ success: true, message: "API key revoked successfully." });
-  } catch (error: any) {
-    return NextResponse.json(
-      { success: false, message: error?.message || "Failed to revoke API key." },
-      { status: 500 }
-    );
-  }
-}
+export const DELETE = apiRoute({ access: "session", route: "/api/v1/keys" }, async ({ req }) => {
+  await ApiKeyService.revokeKey(idParam(new URL(req.url).searchParams.get("id")));
+  return NextResponse.json({ success: true, message: "API key revoked successfully." });
+});

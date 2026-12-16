@@ -1,52 +1,29 @@
 import { NextResponse } from "next/server";
+import { apiRoute } from "@/lib/api/handler";
+import { optionalModel, optionalString, readJsonBody, requiredString } from "@/lib/api/validation";
 import { generateEmbedding, cosineSimilarity } from "@/lib/embeddings";
-import { checkApiKeyAndRateLimit } from "@/lib/auth-api";
-import { ApiKeyService } from "@/services/api-key.service";
 
-export async function POST(req: Request) {
-  const auth = await checkApiKeyAndRateLimit(req, "/api/v1/embed");
-  if (auth.errorResponse) return auth.errorResponse;
+const MAX_TEXT = 20_000;
 
-  try {
-    const { text, textA, textB, model } = await req.json();
+// Computes embeddings without storing anything, so a read-scoped key is enough.
+export const POST = apiRoute({ access: "api", route: "/api/v1/embed", scope: "read" }, async ({ req }) => {
+  const body = await readJsonBody(req, { maxBytes: 256 * 1024 });
+  const model = optionalModel(body.model);
+  const textA = optionalString(body.textA, "textA", { max: MAX_TEXT });
+  const textB = optionalString(body.textB, "textB", { max: MAX_TEXT });
 
-    if (textA && textB) {
-      const vecA = await generateEmbedding(textA, model);
-      const vecB = await generateEmbedding(textB, model);
-      const similarity = cosineSimilarity(vecA, vecB);
-
-      await ApiKeyService.logRequest(auth.apiKeyId, "/api/v1/embed", "POST", 200, Date.now() - auth.startTime);
-
-      return NextResponse.json({
-        success: true,
-        type: "similarity",
-        similarityScore: Math.round(similarity * 1000) / 1000,
-        vectorDimensions: vecA.length,
-      });
-    }
-
-    if (!text || typeof text !== "string") {
-      await ApiKeyService.logRequest(auth.apiKeyId, "/api/v1/embed", "POST", 400, Date.now() - auth.startTime);
-      return NextResponse.json(
-        { success: false, message: "Text input string is required." },
-        { status: 400 }
-      );
-    }
-
-    const embedding = await generateEmbedding(text.trim(), model);
-    await ApiKeyService.logRequest(auth.apiKeyId, "/api/v1/embed", "POST", 200, Date.now() - auth.startTime);
-
+  if (textA && textB) {
+    const vecA = await generateEmbedding(textA, model);
+    const vecB = await generateEmbedding(textB, model);
     return NextResponse.json({
       success: true,
-      type: "embedding",
-      dimensions: embedding.length,
-      embedding,
+      type: "similarity",
+      similarityScore: Math.round(cosineSimilarity(vecA, vecB) * 1000) / 1000,
+      vectorDimensions: vecA.length,
     });
-  } catch (error: any) {
-    await ApiKeyService.logRequest(auth.apiKeyId, "/api/v1/embed", "POST", 500, Date.now() - auth.startTime);
-    return NextResponse.json(
-      { success: false, message: error?.message || "Failed to generate vector embedding." },
-      { status: 500 }
-    );
   }
-}
+
+  const text = requiredString(body.text, "text", { max: MAX_TEXT });
+  const embedding = await generateEmbedding(text, model);
+  return NextResponse.json({ success: true, type: "embedding", dimensions: embedding.length, embedding });
+});

@@ -1,52 +1,16 @@
 import { NextResponse } from "next/server";
+import { apiRoute } from "@/lib/api/handler";
+import { idParam } from "@/lib/api/validation";
 import { ChatService } from "@/services/chat.service";
 
-export async function GET(
-  req: Request,
-  { params }: { params: Promise<{ id: string }> }
-) {
-  try {
-    const { id } = await params;
-    const noteId = Number(id);
+type Params = { id: string };
 
-    if (isNaN(noteId)) {
-      return NextResponse.json(
-        { success: false, message: "Invalid Note ID." },
-        { status: 400 }
-      );
-    }
+export const GET = apiRoute<Params>({ access: "session", route: "/api/notes/[id]/chat" }, async ({ params }) => {
+  const messages = await ChatService.getHistory(idParam(params.id));
+  return NextResponse.json({ success: true, messages });
+});
 
-    const messages = await ChatService.getHistory(noteId);
-    return NextResponse.json({ success: true, messages });
-  } catch (error: any) {
-    return NextResponse.json(
-      { success: false, message: error?.message || "Failed to fetch chat history." },
-      { status: 500 }
-    );
-  }
-}
-
-export async function DELETE(
-  req: Request,
-  { params }: { params: Promise<{ id: string }> }
-) {
-  try {
-    const { id } = await params;
-    const noteId = Number(id);
-
-    if (isNaN(noteId)) {
-      return NextResponse.json(
-        { success: false, message: "Invalid Note ID." },
-        { status: 400 }
-      );
-    }
-
-    await ChatService.clearHistory(noteId);
-    return NextResponse.json({ success: true, message: "Chat history cleared." });
-  } catch (error: any) {
-    return NextResponse.json(
-      { success: false, message: error?.message || "Failed to clear chat history." },
-      { status: 500 }
-    );
-  }
-}
+export const DELETE = apiRoute<Params>({ access: "session", route: "/api/notes/[id]/chat" }, async ({ params }) => {
+  await ChatService.clearHistory(idParam(params.id));
+  return NextResponse.json({ success: true, message: "Chat history cleared." });
+});

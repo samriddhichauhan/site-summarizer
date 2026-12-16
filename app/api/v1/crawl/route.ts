@@ -1,34 +1,23 @@
 import { NextResponse } from "next/server";
+import { apiRoute } from "@/lib/api/handler";
+import { MAX_ID, optionalInt, optionalModel, readJsonBody, requiredString } from "@/lib/api/validation";
+import { assertPublicUrl } from "@/lib/security/url-guard";
 import { CrawlerService } from "@/services/crawler.service";
 
-export async function POST(req: Request) {
-  try {
-    const { url, maxPages, collectionId, model } = await req.json();
+export const POST = apiRoute({ access: "api", route: "/api/v1/crawl" }, async ({ req }) => {
+  const body = await readJsonBody(req, { maxBytes: 16 * 1024 });
+  let seedUrl = requiredString(body.url, "url", { max: 2048 });
+  if (!/^https?:\/\//i.test(seedUrl)) seedUrl = `https://${seedUrl}`;
+  await assertPublicUrl(seedUrl);
 
-    if (!url || typeof url !== "string") {
-      return NextResponse.json(
-        { success: false, message: "A valid seed URL or domain is required." },
-        { status: 400 }
-      );
-    }
+  const maxPages = optionalInt(body.maxPages, "maxPages", { min: 1, max: 500 }) ?? 50;
+  const collectionId = optionalInt(body.collectionId, "collectionId", { min: 1, max: MAX_ID });
+  const model = optionalModel(body.model);
 
-    const job = await CrawlerService.startCrawl(
-      url,
-      maxPages ? Number(maxPages) : 50,
-      collectionId ? Number(collectionId) : undefined,
-      model
-    );
-
-    return NextResponse.json({
-      success: true,
-      message: `Started crawling ${job.domain} (limit: ${job.maxPages} pages).`,
-      job,
-    });
-  } catch (error: any) {
-    console.error("Crawl API Error:", error);
-    return NextResponse.json(
-      { success: false, message: error?.message || "Failed to start domain web crawl." },
-      { status: 500 }
-    );
-  }
-}
+  const job = await CrawlerService.startCrawl(seedUrl, maxPages, collectionId, model);
+  return NextResponse.json({
+    success: true,
+    message: `Started crawling ${job.domain} (limit: ${job.maxPages} pages).`,
+    job,
+  });
+});

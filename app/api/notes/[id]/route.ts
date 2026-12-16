@@ -1,91 +1,52 @@
 import { NextResponse } from "next/server";
+import { apiRoute } from "@/lib/api/handler";
+import { notFound } from "@/lib/api/errors";
+import {
+  idParam,
+  optionalBoolean,
+  optionalNullableId,
+  optionalString,
+  optionalStringArray,
+  readJsonBody,
+} from "@/lib/api/validation";
 import { NoteService } from "@/services/note.service";
+import type { NoteUpdateInput } from "@/types/note";
 
-export async function GET(
-  req: Request,
-  { params }: { params: Promise<{ id: string }> }
-) {
-  try {
-    const { id } = await params;
-    const noteId = Number(id);
+type Params = { id: string };
 
-    if (isNaN(noteId)) {
-      return NextResponse.json(
-        { success: false, message: "Invalid Note ID." },
-        { status: 400 }
-      );
-    }
+export const GET = apiRoute<Params>({ access: "session", route: "/api/notes/[id]" }, async ({ params }) => {
+  const note = await NoteService.findById(idParam(params.id));
+  if (!note) throw notFound("Note not found.");
+  return NextResponse.json({ success: true, note });
+});
 
-    const note = await NoteService.findById(noteId);
-    if (!note) {
-      return NextResponse.json(
-        { success: false, message: "Note not found." },
-        { status: 404 }
-      );
-    }
+export const PATCH = apiRoute<Params>({ access: "session", route: "/api/notes/[id]" }, async ({ req, params }) => {
+  const noteId = idParam(params.id);
+  const body = await readJsonBody(req, { maxBytes: 256 * 1024 });
 
-    return NextResponse.json({ success: true, note });
-  } catch (error: any) {
-    return NextResponse.json(
-      { success: false, message: error?.message || "Failed to fetch note." },
-      { status: 500 }
-    );
+  if (optionalBoolean(body.toggleFavorite, "toggleFavorite")) {
+    const updated = await NoteService.toggleFavorite(noteId);
+    return NextResponse.json({ success: true, note: updated });
   }
-}
 
-export async function PATCH(
-  req: Request,
-  { params }: { params: Promise<{ id: string }> }
-) {
-  try {
-    const { id } = await params;
-    const noteId = Number(id);
+  // Only these fields can be changed by clients.
+  const update: NoteUpdateInput = {
+    title: optionalString(body.title, "title", { max: 500 }),
+    summary: optionalString(body.summary, "summary", { max: 50_000 }),
+    tldr: optionalString(body.tldr, "tldr", { max: 2_000 }),
+    takeaways: optionalStringArray(body.takeaways, "takeaways", { maxItems: 50, maxLength: 1_000 }),
+    keywords: optionalStringArray(body.keywords, "keywords", { maxItems: 50, maxLength: 100 }),
+    difficulty: optionalString(body.difficulty, "difficulty", { max: 30 }) as NoteUpdateInput["difficulty"],
+    isFavorite: optionalBoolean(body.isFavorite, "isFavorite"),
+    collectionId: optionalNullableId(body.collectionId, "collectionId"),
+    tagNames: optionalStringArray(body.tagNames, "tagNames", { maxItems: 30, maxLength: 50 }),
+  };
 
-    if (isNaN(noteId)) {
-      return NextResponse.json(
-        { success: false, message: "Invalid Note ID." },
-        { status: 400 }
-      );
-    }
+  const updatedNote = await NoteService.updateNote(noteId, update);
+  return NextResponse.json({ success: true, note: updatedNote });
+});
 
-    const body = await req.json();
-
-    if (body.toggleFavorite) {
-      const updated = await NoteService.toggleFavorite(noteId);
-      return NextResponse.json({ success: true, note: updated });
-    }
-
-    const updatedNote = await NoteService.updateNote(noteId, body);
-    return NextResponse.json({ success: true, note: updatedNote });
-  } catch (error: any) {
-    return NextResponse.json(
-      { success: false, message: error?.message || "Failed to update note." },
-      { status: 500 }
-    );
-  }
-}
-
-export async function DELETE(
-  req: Request,
-  { params }: { params: Promise<{ id: string }> }
-) {
-  try {
-    const { id } = await params;
-    const noteId = Number(id);
-
-    if (isNaN(noteId)) {
-      return NextResponse.json(
-        { success: false, message: "Invalid Note ID." },
-        { status: 400 }
-      );
-    }
-
-    await NoteService.deleteNote(noteId);
-    return NextResponse.json({ success: true, message: "Note deleted successfully." });
-  } catch (error: any) {
-    return NextResponse.json(
-      { success: false, message: error?.message || "Failed to delete note." },
-      { status: 500 }
-    );
-  }
-}
+export const DELETE = apiRoute<Params>({ access: "session", route: "/api/notes/[id]" }, async ({ params }) => {
+  await NoteService.deleteNote(idParam(params.id));
+  return NextResponse.json({ success: true, message: "Note deleted successfully." });
+});
