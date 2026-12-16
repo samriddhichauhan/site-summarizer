@@ -40,6 +40,10 @@ export class NoteService {
         collectionId: data.collectionId,
         embedding: jsonEmbedding,
         extractedData: jsonExtractedData,
+        finalUrl: data.finalUrl,
+        contentHash: data.contentHash,
+        scrapedAt: data.scrapedAt,
+        summaryMethod: data.summaryMethod,
         tags: {
           connectOrCreate: tagConnectOrCreate,
         },
@@ -62,6 +66,10 @@ export class NoteService {
         collectionId: data.collectionId,
         embedding: jsonEmbedding,
         extractedData: jsonExtractedData,
+        finalUrl: data.finalUrl,
+        contentHash: data.contentHash,
+        scrapedAt: data.scrapedAt,
+        summaryMethod: data.summaryMethod,
         tags: {
           connectOrCreate: tagConnectOrCreate,
         },
@@ -70,6 +78,16 @@ export class NoteService {
         collection: true,
         tags: true,
       },
+    });
+  }
+
+  /** A different note whose page text is identical (same content under another URL). */
+  static async findByContentHash(contentHash: string | undefined, excludeUrl: string) {
+    if (!contentHash) return null;
+    return await prisma.note.findFirst({
+      where: { contentHash, NOT: { url: excludeUrl } },
+      include: { collection: true, tags: true },
+      orderBy: { createdAt: "asc" },
     });
   }
 
