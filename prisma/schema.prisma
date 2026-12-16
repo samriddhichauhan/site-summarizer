@@ -27,6 +27,11 @@ model Note {
   lastOpenedAt  DateTime?
   embedding     String?       // JSON stringified float vector array
   extractedData String?       // JSON stringified ExtractedSmartData schema object
+  // Provenance of the stored content (Phase 2)
+  finalUrl      String?       // URL after redirects that the content was actually read from
+  contentHash   String?       // SHA-256 of the cleaned page text, used for duplicate detection
+  scrapedAt     DateTime?     // When the content was fetched
+  summaryMethod String?       // ai | ai-unstructured | extractive | none
   createdAt     DateTime      @default(now())
   updatedAt     DateTime      @default(now()) @updatedAt
   
@@ -34,6 +39,9 @@ model Note {
   collection    Collection?   @relation(fields: [collectionId], references: [id], onDelete: SetNull)
   tags          Tag[]         @relation("NoteToTag")
   chatMessages  ChatMessage[]
+  scrapes       ScrapeRecord[]
+
+  @@index([contentHash])
 }
 
 model Collection {
@@ -179,4 +187,55 @@ model IntegrationConfig {
   lastSyncAt  DateTime?
   createdAt   DateTime @default(now())
   updatedAt   DateTime @default(now()) @updatedAt
+}
+// --- Scraping and extraction provenance (Phase 2) ---
+
+// One row per fetch attempt: the raw (cleaned) page text and what happened.
+model ScrapeRecord {
+  id           Int                @id @default(autoincrement())
+  url          String             // URL as requested
+  finalUrl     String?            // URL after redirects
+  status       String             // success | failed
+  errorCode    String?            // blocked | timeout | http_error | not_found | empty_content | unsupported_content | parse_failed | fetch_failed | ...
+  errorMessage String?
+  httpStatus   Int?
+  contentType  String?
+  fetchMethod  String?            // static | browser
+  title        String?
+  rawText      String?            // Cleaned page text (not AI output), capped in size
+  contentHash  String?
+  wordCount    Int                @default(0)
+  durationMs   Int                @default(0)
+  warningsJson String?            // JSON string[]
+  createdAt    DateTime           @default(now())
+  noteId       Int?
+  note         Note?              @relation(fields: [noteId], references: [id], onDelete: SetNull)
+  extractions  ExtractionRecord[]
+
+  @@index([url])
+  @@index([contentHash])
+}
+
+// One row per structured-extraction run, kept separate from the raw content.
+model ExtractionRecord {
+  id                Int           @id @default(autoincrement())
+  scrapeRecordId    Int?
+  scrapeRecord      ScrapeRecord? @relation(fields: [scrapeRecordId], references: [id], onDelete: SetNull)
+  sourceUrl         String?       // null when content was supplied directly
+  instruction       String
+  schemaType        String        // product | job | generic
+  method            String        // structured-data | ai | none
+  model             String?
+  status            String        // success | empty | failed | unavailable
+  itemsJson         String?       // JSON array of validated records
+  itemCount         Int           @default(0)
+  duplicatesRemoved Int           @default(0)
+  droppedCount      Int           @default(0)
+  errorCode         String?
+  errorMessage      String?
+  warningsJson      String?
+  startedAt         DateTime      @default(now())
+  completedAt       DateTime?
+
+  @@index([sourceUrl])
 }
