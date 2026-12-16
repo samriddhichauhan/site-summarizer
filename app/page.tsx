@@ -20,6 +20,7 @@ import { SiteMonitorManager } from "@/components/monitoring/SiteMonitorManager";
 import { IntegrationsManager } from "@/components/integrations/IntegrationsManager";
 import { AiAssistantDrawer } from "@/components/chat/AiAssistantDrawer";
 import { ToastProvider, useToast } from "@/components/ui/Toast";
+import { AuthGate } from "@/components/auth/AuthGate";
 import { NoteCardSkeleton } from "@/components/ui/Skeleton";
 import { Note } from "@/types/note";
 import { Collection } from "@/types/collection";
@@ -564,7 +565,9 @@ function MainDashboard() {
 export default function Home() {
   return (
     <ToastProvider>
-      <MainDashboard />
+      <AuthGate>
+        <MainDashboard />
+      </AuthGate>
     </ToastProvider>
   );
 }

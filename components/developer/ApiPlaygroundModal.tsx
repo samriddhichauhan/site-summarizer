@@ -44,9 +44,12 @@ export function ApiPlaygroundModal({ isOpen, onClose }: ApiPlaygroundModalProps)
         headers["x-api-key"] = apiKey.trim();
       }
 
+      // Send only the API key, never the dashboard session cookie, so the
+      // playground shows exactly what an external API client would get.
       const options: RequestInit = {
         method,
         headers,
+        credentials: "omit",
       };
 
       if (method !== "GET" && requestBody.trim()) {

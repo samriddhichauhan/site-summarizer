@@ -10,6 +10,7 @@ export function ApiKeysManager() {
   const [loading, setLoading] = useState(true);
   const [keyName, setKeyName] = useState("");
   const [rateLimit, setRateLimit] = useState(60);
+  const [scopeMode, setScopeMode] = useState<"readwrite" | "read">("readwrite");
   const [createdRawKey, setCreatedRawKey] = useState<string | null>(null);
 
   const { toast } = useToast();
@@ -26,6 +27,8 @@ export function ApiKeysManager() {
       if (data.success) {
         setKeys(data.keys || []);
         setLogs(data.recentLogs || []);
+      } else {
+        toast(data.message || "Failed to load API keys.", "error");
       }
     } catch {
       toast("Failed to load API keys.", "error");
@@ -41,7 +44,11 @@ export function ApiKeysManager() {
       const res = await fetch("/api/v1/keys", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name: keyName, rateLimit }),
+        body: JSON.stringify({
+          name: keyName,
+          rateLimit,
+          scopes: scopeMode === "read" ? ["read"] : ["read", "write"],
+        }),
       });
       const data = await res.json();
 
@@ -65,6 +72,8 @@ export function ApiKeysManager() {
       if (data.success) {
         toast("API Key revoked.", "info");
         await fetchKeys();
+      } else {
+        toast(data.message || "Failed to revoke API key.", "error");
       }
     } catch {
       toast("Failed to revoke API key.", "error");
@@ -108,6 +117,18 @@ export function ApiKeysManager() {
             </select>
           </div>
 
+          <div className="flex items-center gap-2 rounded-2xl border border-white/10 bg-black/40 px-3 py-2 text-xs text-white/70">
+            <span className="text-white/40">Access:</span>
+            <select
+              value={scopeMode}
+              onChange={(e) => setScopeMode(e.target.value as "readwrite" | "read")}
+              className="bg-transparent text-white font-medium outline-none cursor-pointer"
+            >
+              <option value="readwrite" className="bg-slate-900">Read + write</option>
+              <option value="read" className="bg-slate-900">Read only</option>
+            </select>
+          </div>
+
           <button
             onClick={createKey}
             disabled={!keyName.trim()}
@@ -121,7 +142,7 @@ export function ApiKeysManager() {
           <div className="rounded-2xl border border-emerald-500/30 bg-emerald-500/10 p-4 space-y-2">
             <div className="flex items-center justify-between">
               <span className="text-xs font-bold text-emerald-400">
-                🎉 Copy Your API Key Now (Only shown once):
+                Copy your API key now. It is stored hashed and will not be shown again:
               </span>
               <button
                 onClick={() => {
@@ -153,6 +174,7 @@ export function ApiKeysManager() {
                 <tr className="border-b border-white/10 text-white/40 font-semibold uppercase tracking-wider text-[10px]">
                   <th className="pb-3">Name</th>
                   <th className="pb-3">Key Prefix</th>
+                  <th className="pb-3">Access</th>
                   <th className="pb-3">Rate Limit</th>
                   <th className="pb-3">Requests</th>
                   <th className="pb-3">Created</th>
@@ -163,7 +185,8 @@ export function ApiKeysManager() {
                 {keys.map((k) => (
                   <tr key={k.id} className="hover:bg-white/[0.02]">
                     <td className="py-3 font-semibold text-white">{k.name}</td>
-                    <td className="py-3 font-mono text-indigo-300">{k.key.slice(0, 15)}...</td>
+                    <td className="py-3 font-mono text-indigo-300">{k.keyPrefix}...</td>
+                    <td className="py-3 text-white/70">{k.scopes.split(",").join(" + ")}</td>
                     <td className="py-3">{k.rateLimit} req/min</td>
                     <td className="py-3 font-mono text-emerald-400">{k.totalRequests}</td>
                     <td className="py-3 text-white/50">

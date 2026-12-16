@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import { OllamaModel } from "@/types/ai";
+import { useAuth } from "@/components/auth/AuthGate";
 
 export type ActiveTabType =
   | "overview"
@@ -32,6 +33,7 @@ export function Header({
   onOpenPlayground,
 }: HeaderProps) {
   const [models, setModels] = useState<OllamaModel[]>([]);
+  const { signOut } = useAuth();
 
   useEffect(() => {
     fetchModels();
@@ -125,6 +127,14 @@ export function Header({
               )}
             </select>
           </div>
+
+          {/* Sign out of the dashboard session */}
+          <button
+            onClick={() => signOut()}
+            className="flex items-center gap-1.5 rounded-xl border border-white/10 bg-white/[0.04] px-3.5 py-2 text-xs font-medium text-white/80 transition hover:bg-white/10 hover:text-white"
+          >
+            Sign out
+          </button>
 
           {/* System Online Badge */}
           <div className="hidden items-center gap-2 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-3 py-1.5 text-xs font-medium text-emerald-400 sm:flex">

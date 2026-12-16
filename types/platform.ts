@@ -1,11 +1,14 @@
 export interface ApiKeyItem {
   id: number;
   name: string;
-  key: string;
+  /** Display-only prefix. The full key is shown once, at creation. */
+  keyPrefix: string;
+  scopes: string;
   rateLimit: number;
   totalRequests: number;
   isActive: boolean;
   lastUsedAt?: string | Date | null;
+  revokedAt?: string | Date | null;
   createdAt: string | Date;
 }
 
@@ -101,7 +104,8 @@ export interface IntegrationConfigItem {
   id: number;
   name: string;
   provider: "notion" | "webhook" | "slack" | "airtable" | "googlesheets" | "postgres" | "mongodb";
-  configJson: string;
+  /** Masked view of the stored config; credentials are never returned. */
+  configSummary?: { webhookUrl: string | null; fields: string[] };
   isEnabled: boolean;
   lastSyncAt?: string | Date | null;
   createdAt: string | Date;
