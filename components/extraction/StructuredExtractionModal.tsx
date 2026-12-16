@@ -63,7 +63,8 @@ export function StructuredExtractionModal({
       }
 
       setResultData(data);
-      toast(`Extraction complete! Found ${data.itemsCount} items.`, "success");
+      if (data.status === "empty") toast(data.message || "No matching items were found on the page.", "info");
+      else toast(`Extraction complete. Found ${data.itemsCount} item(s).`, "success");
     } catch {
       toast("Error executing AI structured extraction.", "error");
     } finally {
@@ -184,9 +185,41 @@ export function StructuredExtractionModal({
               </div>
             </div>
 
+            <div className="flex flex-wrap items-center gap-2 text-[10px]">
+              <span className="rounded-full border border-white/10 bg-white/5 px-2 py-0.5 font-semibold text-white/70">
+                {resultData.extraction?.method === "structured-data"
+                  ? "Source: page's schema.org data"
+                  : `Source: AI (${resultData.extraction?.model ?? "model"}), checked against page`}
+              </span>
+              {resultData.extraction?.duplicatesRemoved > 0 && (
+                <span className="rounded-full border border-white/10 bg-white/5 px-2 py-0.5 text-white/60">
+                  {resultData.extraction.duplicatesRemoved} duplicate(s) removed
+                </span>
+              )}
+              {resultData.source?.finalUrl && (
+                <span className="truncate max-w-xs text-white/40" title={resultData.source.finalUrl}>
+                  {resultData.source.finalUrl}
+                </span>
+              )}
+            </div>
+
+            {Array.isArray(resultData.warnings) && resultData.warnings.length > 0 && (
+              <ul className="space-y-1 rounded-xl border border-amber-500/20 bg-amber-500/5 p-2.5 text-[11px] text-amber-300/90">
+                {resultData.warnings.map((w: string) => (
+                  <li key={w}>• {w}</li>
+                ))}
+              </ul>
+            )}
+
+            {resultData.itemsCount === 0 ? (
+              <p className="rounded-xl border border-white/10 bg-slate-950 p-3.5 text-[11px] text-white/60">
+                No matching items were found on this page. Nothing was filled in.
+              </p>
+            ) : (
             <pre className="max-h-60 overflow-y-auto rounded-xl border border-white/10 bg-slate-950 p-3.5 text-[11px] font-mono text-emerald-400">
               {JSON.stringify(resultData.data, null, 2)}
             </pre>
+            )}
           </div>
         )}
       </div>
