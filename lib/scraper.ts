@@ -1,5 +1,7 @@
-import axios from "axios";
 import * as cheerio from "cheerio";
+import { DEFAULT_FETCH_TIMEOUT_MS, safeGet, toFetchError } from "@/lib/security/safe-http";
+import { UrlSafetyError } from "@/lib/security/url-guard";
+import { logger } from "@/lib/logger";
 import { Readability } from "@mozilla/readability";
 import { JSDOM } from "jsdom";
 import {
@@ -27,39 +29,45 @@ function getRandomUserAgent(): string {
   return BROWSER_USER_AGENTS[Math.floor(Math.random() * BROWSER_USER_AGENTS.length)];
 }
 
+/**
+ * Fetches and parses a page. Unsafe targets (private/internal addresses, bad
+ * schemes) throw a UrlSafetyError; ordinary fetch failures are returned as
+ * `{ success: false, error }` with a client-safe message.
+ */
 export async function scrapeUrl(urlStr: string, options: ScrapeOptions = {}): Promise<ScrapeResult> {
-  const timeoutMs = options.timeoutMs || 25000;
+  const timeoutMs = Math.min(options.timeoutMs || DEFAULT_FETCH_TIMEOUT_MS, 60_000);
 
   try {
-    const userAgent = getRandomUserAgent();
-    const response = await axios.get(urlStr, {
-      timeout: timeoutMs,
+    const response = await safeGet(urlStr, {
+      timeoutMs,
       headers: {
-        "User-Agent": userAgent,
+        "User-Agent": getRandomUserAgent(),
         Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8",
         "Accept-Language": "en-US,en;q=0.9",
         "Cache-Control": "no-cache",
         Pragma: "no-cache",
         ...options.customHeaders,
       },
-      maxRedirects: 5,
     });
 
-    const html = response.data;
-    if (!html || typeof html !== "string") {
+    if (response.status >= 400) {
+      return { success: false, error: `The website responded with HTTP ${response.status}.` };
+    }
+
+    const html = response.body;
+    if (!html || !html.trim()) {
       return {
         success: false,
         error: "Received empty or non-text response from web server.",
       };
     }
 
-    return parseHtmlContent(html, urlStr, options);
-  } catch (error: any) {
-    console.error("Scraper Engine Failure:", error?.message);
-    return {
-      success: false,
-      error: error?.message || "Failed to fetch and scrape the target web page.",
-    };
+    return parseHtmlContent(html, response.url, options);
+  } catch (error: unknown) {
+    if (error instanceof UrlSafetyError) throw error;
+    const safe = toFetchError(error);
+    logger.warn("scraper.fetch_failed", { code: safe.code, error });
+    return { success: false, error: safe.message };
   }
 }
 

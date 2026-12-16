@@ -4,6 +4,7 @@ import { ScraperService } from "@/services/scraper.service";
 import { SummaryService } from "@/services/summary.service";
 import { NoteService } from "@/services/note.service";
 import { prisma } from "@/lib/prisma";
+import { publicMessage } from "@/lib/api/errors";
 
 export interface CrawlJobStatus {
   jobId: string;
@@ -269,7 +270,7 @@ class CrawlJobManager {
         } catch (err: any) {
           job.status.errors.push({
             url: currentUrl,
-            error: err?.message || "Crawl exception.",
+            error: publicMessage(err, "Failed to process this page."),
           });
         } finally {
           activeWorkers--;

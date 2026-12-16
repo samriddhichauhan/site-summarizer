@@ -2,6 +2,8 @@ import { prisma } from "@/lib/prisma";
 import { ScraperService } from "@/services/scraper.service";
 import { SummaryService } from "@/services/summary.service";
 import { CleanerService } from "@/services/cleaner.service";
+import { ApiError, notFound, publicMessage, unprocessable } from "@/lib/api/errors";
+import { logger } from "@/lib/logger";
 
 export interface WorkflowStepNode {
   id: string;
@@ -40,7 +42,7 @@ export class WorkflowService {
       where: { id: pipelineId },
     });
 
-    if (!pipeline) throw new Error("Pipeline not found.");
+    if (!pipeline) throw notFound("Pipeline not found.");
 
     const execution = await prisma.workflowExecution.create({
       data: {
@@ -62,7 +64,7 @@ export class WorkflowService {
         if (node.type === "scrape") {
           const scrapeResult = await ScraperService.processUrl(currentPayload.url);
           if (!scrapeResult.success || !scrapeResult.article) {
-            throw new Error(`Scrape step failed: ${scrapeResult.error}`);
+            throw unprocessable(`Scrape step failed: ${scrapeResult.error}`);
           }
           currentPayload = {
             ...currentPayload,
@@ -101,8 +103,11 @@ export class WorkflowService {
       });
 
       return { success: true, executionId: execution.id, output: currentPayload, logs };
-    } catch (err: any) {
-      logs.push(`Execution Error: ${err?.message}`);
+    } catch (err: unknown) {
+      // Only client-safe messages go into logs that are returned to the caller.
+      const message = publicMessage(err, "The workflow step failed unexpectedly.");
+      if (!(err instanceof ApiError)) logger.error("workflow.step_failed", { pipelineId, error: err });
+      logs.push(`Execution Error: ${message}`);
 
       await prisma.workflowExecution.update({
         where: { id: execution.id },
@@ -113,7 +118,7 @@ export class WorkflowService {
         },
       });
 
-      return { success: false, executionId: execution.id, error: err?.message, logs };
+      return { success: false, executionId: execution.id, error: message, logs };
     }
   }
 

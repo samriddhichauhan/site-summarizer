@@ -1,6 +1,8 @@
 import { prisma } from "@/lib/prisma";
 import { ScraperService } from "@/services/scraper.service";
 import crypto from "crypto";
+import { notFound, unprocessable } from "@/lib/api/errors";
+import { assertPublicUrl } from "@/lib/security/url-guard";
 
 export class MonitoringService {
   static computeContentHash(text: string): string {
@@ -8,7 +10,7 @@ export class MonitoringService {
   }
 
   static async addMonitoredSite(url: string, name?: string, frequencyHours: number = 24) {
-    const cleanUrl = url.trim();
+    const cleanUrl = (await assertPublicUrl(url)).href;
     const siteName = name?.trim() || new URL(cleanUrl).hostname;
 
     return await prisma.monitoredSite.upsert({
@@ -44,12 +46,12 @@ export class MonitoringService {
       where: { id: siteId },
     });
 
-    if (!site) throw new Error("Monitored site not found.");
+    if (!site) throw notFound("Monitored site not found.");
 
     // Scrape page
     const scrapeRes = await ScraperService.processUrl(site.url);
     if (!scrapeRes.success || !scrapeRes.article) {
-      throw new Error(scrapeRes.error || "Failed to fetch website during monitoring check.");
+      throw unprocessable(scrapeRes.error || "Failed to fetch website during monitoring check.");
     }
 
     const currentText = scrapeRes.article.textContent;
