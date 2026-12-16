@@ -24,6 +24,10 @@ export interface Note {
   lastOpenedAt?: string | Date | null;
   embedding?: string | null;
   extractedData?: string | null; // JSON stringified ExtractedSmartData
+  finalUrl?: string | null;
+  contentHash?: string | null;
+  scrapedAt?: string | Date | null;
+  summaryMethod?: string | null;
   createdAt: string | Date;
   updatedAt: string | Date;
   collectionId?: number | null;
@@ -38,7 +42,8 @@ export interface StructuredSummary {
   takeaways: string[];
   keywords: string[];
   readingTime: number;
-  difficulty: DifficultyLevel;
+  /** null when the model did not provide one; never guessed. */
+  difficulty: DifficultyLevel | null;
 }
 
 export interface NoteCreateInput {
@@ -49,7 +54,7 @@ export interface NoteCreateInput {
   tldr?: string;
   takeaways?: string[];
   keywords?: string[];
-  difficulty?: DifficultyLevel;
+  difficulty?: DifficultyLevel | null;
   wordCount: number;
   readingTime: number;
   domainName?: string;
@@ -59,6 +64,11 @@ export interface NoteCreateInput {
   collectionId?: number;
   tagNames?: string[];
   extractedData?: ExtractedSmartData;
+  /** Provenance of the content */
+  finalUrl?: string;
+  contentHash?: string;
+  scrapedAt?: Date;
+  summaryMethod?: string;
 }
 
 export interface NoteUpdateInput {
