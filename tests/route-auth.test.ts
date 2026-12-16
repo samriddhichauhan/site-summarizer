@@ -38,6 +38,7 @@ const POLICY: Record<string, Partial<Record<string, RouteAccess>>> = {
   "/api/v1/crawl/[jobId]": { GET: "api" },
   "/api/v1/extract": { POST: "api" },
   "/api/v1/extract-structured": { POST: "api" },
+  "/api/v1/extractions": { GET: "api" },
   "/api/v1/export": { GET: "api" },
   "/api/v1/workflows": { GET: "api", POST: "api", DELETE: "api" },
   "/api/v1/monitor": { GET: "api", POST: "api", DELETE: "api" },

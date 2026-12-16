@@ -68,6 +68,12 @@ export class WorkflowService {
           }
           currentPayload = {
             ...currentPayload,
+            source: {
+              finalUrl: scrapeResult.finalUrl ?? null,
+              fetchedAt: scrapeResult.fetchedAt ?? null,
+              contentHash: scrapeResult.article.contentHash ?? null,
+              scrapeId: scrapeResult.scrapeId ?? null,
+            },
             article: scrapeResult.article,
             content: scrapeResult.article.textContent,
             title: scrapeResult.article.title,
@@ -86,7 +92,12 @@ export class WorkflowService {
           );
           currentPayload.summary = summaryRes.summaryText;
           currentPayload.tldr = summaryRes.structured.tldr;
-          logs.push(`Generated AI summary using model ${summaryRes.modelUsed}.`);
+          currentPayload.summaryMethod = summaryRes.summaryMethod;
+          logs.push(
+            summaryRes.summaryMethod === "extractive" || summaryRes.summaryMethod === "none"
+              ? `AI model unavailable${summaryRes.aiError ? ` (${summaryRes.aiError})` : ""}; summary contains sentences taken from the page.`
+              : `Generated AI summary using model ${summaryRes.modelUsed}.`
+          );
         } else if (node.type === "export") {
           logs.push(`Export step completed. Output payload formatted.`);
         }

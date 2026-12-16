@@ -1,11 +1,9 @@
 import { NextResponse } from "next/server";
 import { apiRoute } from "@/lib/api/handler";
-import { unprocessable } from "@/lib/api/errors";
 import { optionalBoolean, optionalModel, optionalString, readJsonBody } from "@/lib/api/validation";
 import { assertPublicUrl } from "@/lib/security/url-guard";
-import { scrapeUrlAdvanced } from "@/lib/playwright";
-import { SummaryService } from "@/services/summary.service";
-import { NoteService } from "@/services/note.service";
+import { ScraperService } from "@/services/scraper.service";
+import { IngestService, scrapeFailureError } from "@/services/ingest.service";
 
 export const POST = apiRoute({ access: "api", route: "/api/v1/scrape" }, async ({ req }) => {
   const body = await readJsonBody(req, { maxBytes: 16 * 1024 });
@@ -17,30 +15,11 @@ export const POST = apiRoute({ access: "api", route: "/api/v1/scrape" }, async (
   const waitForSelector = optionalString(body.waitForSelector, "waitForSelector", { max: 200 });
 
   // Static scrape with optional Playwright rendering
-  const scrapeResult = await scrapeUrlAdvanced(url, { useDynamicBrowser, screenshot, waitForSelector });
-  if (!scrapeResult.success || !scrapeResult.article) {
-    throw unprocessable(scrapeResult.error || "Failed to extract web page content.");
-  }
+  const scrapeResult = await ScraperService.processUrlAdvanced(url, { useDynamicBrowser, screenshot, waitForSelector });
+  if (!scrapeResult.success || !scrapeResult.article) throw scrapeFailureError(scrapeResult);
 
   const article = scrapeResult.article;
-  const aiResult = await SummaryService.summarize(article.textContent, article.title, { model });
-
-  const note = await NoteService.upsertNote({
-    url,
-    title: article.title,
-    content: article.textContent,
-    summary: aiResult.summaryText,
-    tldr: aiResult.structured.tldr,
-    takeaways: aiResult.structured.takeaways,
-    keywords: aiResult.structured.keywords,
-    difficulty: aiResult.structured.difficulty,
-    wordCount: article.wordCount,
-    readingTime: article.readingTime,
-    domainName: article.domainName,
-    articleImage: article.articleImage,
-    author: article.byline,
-    extractedData: article.smartData,
-  });
+  const { note, summary } = await IngestService.saveArticle({ url, scrape: scrapeResult, model });
 
   return NextResponse.json({
     success: true,
@@ -50,6 +29,8 @@ export const POST = apiRoute({ access: "api", route: "/api/v1/scrape" }, async (
       title: note.title,
       tldr: note.tldr,
       summary: note.summary,
+      summaryMethod: summary.summaryMethod,
+      summaryError: summary.aiError ?? null,
       markdown: note.content,
       wordCount: note.wordCount,
       readingTime: note.readingTime,
@@ -57,6 +38,15 @@ export const POST = apiRoute({ access: "api", route: "/api/v1/scrape" }, async (
       domainName: note.domainName,
       screenshot: scrapeResult.screenshotBase64 ? `data:image/jpeg;base64,${scrapeResult.screenshotBase64}` : null,
       schema: article.smartData,
+      source: {
+        url,
+        finalUrl: scrapeResult.finalUrl ?? null,
+        fetchMethod: scrapeResult.fetchMethod ?? null,
+        fetchedAt: scrapeResult.fetchedAt ?? null,
+        contentHash: article.contentHash ?? null,
+        scrapeId: scrapeResult.scrapeId ?? null,
+      },
+      warnings: scrapeResult.warnings ?? [],
     },
   });
 });

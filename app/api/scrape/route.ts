@@ -1,11 +1,10 @@
 import { NextResponse } from "next/server";
 import { apiRoute } from "@/lib/api/handler";
-import { unprocessable } from "@/lib/api/errors";
 import { MAX_ID, optionalBoolean, optionalInt, optionalModel, readJsonBody } from "@/lib/api/validation";
 import { assertPublicUrl } from "@/lib/security/url-guard";
 import { ScraperService } from "@/services/scraper.service";
-import { SummaryService } from "@/services/summary.service";
 import { NoteService } from "@/services/note.service";
+import { IngestService, scrapeFailureError, summaryMessage } from "@/services/ingest.service";
 
 export const POST = apiRoute({ access: "session", route: "/api/scrape" }, async ({ req }) => {
   const body = await readJsonBody(req, { maxBytes: 16 * 1024 });
@@ -30,40 +29,41 @@ export const POST = apiRoute({ access: "session", route: "/api/scrape" }, async 
   }
 
   const scrapeResult = await ScraperService.processUrl(url);
-  if (!scrapeResult.success || !scrapeResult.article) {
-    throw unprocessable(scrapeResult.error || "Could not extract article content from webpage.");
+  if (!scrapeResult.success || !scrapeResult.article) throw scrapeFailureError(scrapeResult);
+
+  // Same page content already saved under a different URL: reuse it instead of duplicating.
+  if (!forceRescrape) {
+    const duplicate = await IngestService.findContentDuplicate(url, scrapeResult);
+    if (duplicate) {
+      return NextResponse.json({
+        success: true,
+        cached: true,
+        duplicate: true,
+        duplicateOf: { id: duplicate.id, url: duplicate.url },
+        scrapeId: scrapeResult.scrapeId ?? null,
+        note: duplicate,
+        message: `This page has the same content as an article you already saved (${duplicate.url}).`,
+      });
+    }
   }
 
-  const article = scrapeResult.article;
-  const aiResult = await SummaryService.summarize(article.textContent, article.title, { model: requestedModel });
-
-  const note = await NoteService.upsertNote({
+  const { note, summary } = await IngestService.saveArticle({
     url,
-    title: article.title,
-    content: article.textContent,
-    summary: aiResult.summaryText,
-    tldr: aiResult.structured.tldr,
-    takeaways: aiResult.structured.takeaways,
-    keywords: aiResult.structured.keywords,
-    difficulty: aiResult.structured.difficulty,
-    wordCount: article.wordCount,
-    readingTime: article.readingTime,
-    domainName: article.domainName,
-    articleImage: article.articleImage,
-    author: article.byline,
+    scrape: scrapeResult,
+    model: requestedModel,
     collectionId,
-    tagNames: aiResult.structured.keywords.slice(0, 5),
-    extractedData: article.smartData,
+    withTags: true,
   });
 
   return NextResponse.json({
     success: true,
     cached: false,
     note,
-    isFallback: aiResult.isFallback,
-    modelUsed: aiResult.modelUsed,
-    message: aiResult.isFallback
-      ? "Article saved with rule-based fallback summary (Ollama model unavailable)."
-      : `Article scraped and summarized successfully using ${aiResult.modelUsed}.`,
+    isFallback: summary.isFallback,
+    summaryMethod: summary.summaryMethod,
+    modelUsed: summary.modelUsed,
+    scrapeId: scrapeResult.scrapeId ?? null,
+    warnings: scrapeResult.warnings ?? [],
+    message: summaryMessage(summary),
   });
 });

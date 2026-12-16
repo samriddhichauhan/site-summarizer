@@ -93,8 +93,22 @@ export const GET = apiRoute({ access: "public", route: "/api/v1/docs" }, async (
       "/extract-structured": {
         post: {
           summary: "AI Custom Schema Extraction",
-          description: "Extract custom schemas (products, jobs, articles, FAQs) based on natural language prompt instructions.",
-          responses: { 200: { description: "Schema extracted" } },
+          description:
+            "Extract records (products, jobs, FAQs, ...) from a page by prompt. Products and jobs are read from the page's schema.org data when present; otherwise the AI model extracts them and every value is checked against the page. Values not found on the page are null, and items not on the page are dropped. No sample data is ever returned.",
+          responses: {
+            200: { description: "Records extracted (status 'success'), or none found (status 'empty')" },
+            422: { description: "The page could not be read (blocked, not_found, empty_content, unsupported_content, ...)" },
+            502: { description: "The AI model returned unusable output (ai_invalid_output)" },
+            503: { description: "The AI model is unavailable (ai_unavailable, ai_model_missing); nothing was extracted" },
+            504: { description: "The page or the AI model timed out" },
+          },
+        },
+      },
+      "/extractions": {
+        get: {
+          summary: "Extraction history",
+          description: "Status, method, errors, items and source page (URL, final URL, content hash, fetch time) of extraction runs. Use ?id= for one run.",
+          responses: { 200: { description: "Extraction runs" } },
         },
       },
       "/embed": {

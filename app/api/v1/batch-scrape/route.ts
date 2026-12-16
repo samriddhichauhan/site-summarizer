@@ -4,7 +4,7 @@ import { badRequest, publicMessage } from "@/lib/api/errors";
 import { MAX_ID, optionalInt, optionalModel, readJsonBody } from "@/lib/api/validation";
 import { logger } from "@/lib/logger";
 import { ScraperService } from "@/services/scraper.service";
-import { SummaryService } from "@/services/summary.service";
+import { IngestService } from "@/services/ingest.service";
 import { NoteService } from "@/services/note.service";
 
 const MAX_URLS = 50;
@@ -24,7 +24,8 @@ export const POST = apiRoute({ access: "api", route: "/api/v1/batch-scrape" }, a
   if (cleanUrls.length > MAX_URLS) throw badRequest(`At most ${MAX_URLS} URLs can be processed per request.`);
 
   const results: unknown[] = [];
-  const errors: { url: string; error: string }[] = [];
+  const errors: { url: string; error: string; code: string; scrapeId: number | null }[] = [];
+  const duplicates: { url: string; id: number; existingUrl: string }[] = [];
 
   // Process URLs in batches of 3 concurrently
   const batchSize = 3;
@@ -39,40 +40,42 @@ export const POST = apiRoute({ access: "api", route: "/api/v1/batch-scrape" }, a
           // Throws a 400 error for private/internal targets; reported per URL below.
           const scrapeResult = await ScraperService.processUrl(url);
           if (!scrapeResult.success || !scrapeResult.article) {
-            return { success: false as const, url, error: scrapeResult.error || "Failed to extract article content." };
+            return {
+              success: false as const,
+              url,
+              error: scrapeResult.error || "Failed to extract article content.",
+              code: scrapeResult.errorCode ?? "scrape_failed",
+              scrapeId: scrapeResult.scrapeId ?? null,
+            };
           }
 
-          const article = scrapeResult.article;
-          const aiResult = await SummaryService.summarize(article.textContent, article.title, { model });
-          const note = await NoteService.upsertNote({
+          const duplicate = await IngestService.findContentDuplicate(url, scrapeResult);
+          if (duplicate) {
+            return { success: true as const, note: duplicate, duplicateOf: { url, id: duplicate.id, existingUrl: duplicate.url } };
+          }
+
+          const { note } = await IngestService.saveArticle({
             url,
-            title: article.title,
-            content: article.textContent,
-            summary: aiResult.summaryText,
-            tldr: aiResult.structured.tldr,
-            takeaways: aiResult.structured.takeaways,
-            keywords: aiResult.structured.keywords,
-            difficulty: aiResult.structured.difficulty,
-            wordCount: article.wordCount,
-            readingTime: article.readingTime,
-            domainName: article.domainName,
-            articleImage: article.articleImage,
-            author: article.byline,
+            scrape: scrapeResult,
+            model,
             collectionId,
-            tagNames: aiResult.structured.keywords.slice(0, 5),
-            extractedData: article.smartData,
+            withTags: true,
           });
           return { success: true as const, note };
         } catch (err) {
           logger.warn("batch_scrape.url_failed", { requestId, error: err });
-          return { success: false as const, url, error: publicMessage(err, "Extraction error.") };
+          return { success: false as const, url, error: publicMessage(err, "Extraction error."), code: "error", scrapeId: null };
         }
       })
     );
 
     for (const r of chunkResults) {
-      if (r.success) results.push(r.note);
-      else errors.push({ url: r.url, error: r.error });
+      if (r.success) {
+        results.push(r.note);
+        if ("duplicateOf" in r && r.duplicateOf) duplicates.push(r.duplicateOf);
+      } else {
+        errors.push({ url: r.url, error: r.error, code: r.code, scrapeId: r.scrapeId });
+      }
     }
   }
 
@@ -81,7 +84,9 @@ export const POST = apiRoute({ access: "api", route: "/api/v1/batch-scrape" }, a
     totalRequested: cleanUrls.length,
     successfullyProcessed: results.length,
     failedCount: errors.length,
+    duplicateCount: duplicates.length,
     results,
     errors,
+    duplicates,
   });
 });

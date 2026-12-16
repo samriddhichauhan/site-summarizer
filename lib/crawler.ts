@@ -1,8 +1,7 @@
 import * as cheerio from "cheerio";
 import { extractDomain } from "./utils";
 import { ScraperService } from "@/services/scraper.service";
-import { SummaryService } from "@/services/summary.service";
-import { NoteService } from "@/services/note.service";
+import { IngestService } from "@/services/ingest.service";
 import { prisma } from "@/lib/prisma";
 import { publicMessage } from "@/lib/api/errors";
 
@@ -18,7 +17,7 @@ export interface CrawlJobStatus {
   progressPercent: number;
   currentUrl?: string;
   crawledPages: { id: number; title: string; url: string }[];
-  errors: { url: string; error: string }[];
+  errors: { url: string; error: string; code?: string }[];
   createdAt: string;
 }
 
@@ -221,50 +220,41 @@ class CrawlJobManager {
               });
             }
 
-            // 3. Summarize via AI (this will call serialized SummaryService.summarize)
-            const aiResult = await SummaryService.summarize(
-              article.textContent || article.content,
-              article.title || "Untitled",
-              { model: job.model }
-            );
+            // 3. Same content already saved under another URL: point at it instead of duplicating.
+            const duplicate = await IngestService.findContentDuplicate(currentUrl, scrapeResult);
+            if (duplicate) {
+              if (!job.status.crawledPages.some((p) => p.id === duplicate.id)) {
+                job.status.crawledPages.push({ id: duplicate.id, title: duplicate.title, url: duplicate.url });
+              }
+            } else {
+              // 4. Summarize (serialized AI access) and save with provenance
+              const { note } = await IngestService.saveArticle({
+                url: currentUrl,
+                scrape: scrapeResult,
+                model: job.model,
+                collectionId: job.collectionId,
+                withTags: true,
+              });
 
-            // Verify job wasn't canceled while summarizing
-            if (job.status.status !== "crawling") {
-              activeWorkers--;
-              break;
+              // Verify job wasn't canceled while summarizing
+              if (job.status.status !== "crawling") {
+                activeWorkers--;
+                break;
+              }
+
+              job.status.crawledPages.push({
+                id: note.id,
+                title: note.title,
+                url: note.url,
+              });
             }
-
-            // 4. Save to Database
-            const note = await NoteService.upsertNote({
-              url: currentUrl,
-              title: article.title || "Untitled Article",
-              content: article.textContent || article.content,
-              summary: aiResult.summaryText,
-              tldr: aiResult.structured.tldr,
-              takeaways: aiResult.structured.takeaways,
-              keywords: aiResult.structured.keywords,
-              difficulty: aiResult.structured.difficulty,
-              wordCount: article.wordCount,
-              readingTime: article.readingTime,
-              domainName: article.domainName,
-              articleImage: article.articleImage,
-              author: article.byline,
-              collectionId: job.collectionId,
-              tagNames: aiResult.structured.keywords.slice(0, 5),
-              extractedData: article.smartData,
-            });
-
-            job.status.crawledPages.push({
-              id: note.id,
-              title: note.title,
-              url: note.url,
-            });
 
             job.status.visitedCount = job.visited.size;
           } else {
             job.status.errors.push({
               url: currentUrl,
               error: scrapeResult.error || "Failed to extract article content.",
+              ...(scrapeResult.errorCode ? { code: scrapeResult.errorCode } : {}),
             });
           }
         } catch (err: any) {
