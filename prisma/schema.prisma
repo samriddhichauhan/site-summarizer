@@ -40,6 +40,7 @@ model Note {
   tags          Tag[]         @relation("NoteToTag")
   chatMessages  ChatMessage[]
   scrapes       ScrapeRecord[]
+  crawlPages    CrawlPage[]
   chunks        NoteChunk[]
 
   @@index([contentHash])
@@ -141,17 +142,55 @@ model CrawlJobRecord {
   jobId           String   @unique
   seedUrl         String
   domain          String
-  status          String   @default("idle") // idle | crawling | paused | completed | failed | canceled
+  status          String   @default("queued") // queued | crawling | paused | completed | failed | canceled
   maxPages        Int      @default(50)
   maxDepth        Int      @default(3)
-  visitedCount    Int      @default(0)
+  delayMs         Int      @default(1000) // Pause between requests to the site
+  timeoutMs       Int      @default(25000) // Limit for one request
+  collectionId    Int?     // Folder for the saved articles
+  model           String?
+  message         String?  // Why the job failed or stopped, safe to show
+  runId           String?  // Runner that owns the job; a runner whose id no longer matches stops
+  nextRequestAt   DateTime? // Earliest time of the next request, kept across pause and restart
+  startedAt       DateTime?
+  finishedAt      DateTime?
+  visitedCount    Int      @default(0) // Pages requested; kept in step for lists
   progressPercent Float    @default(0)
-  queueData       String?  // JSON stringified queue array
-  visitedData     String?  // JSON stringified visited URLs set
-  crawledData     String?  // JSON stringified list of extracted articles
-  errorsData      String?  // JSON stringified errors log
+  pages           CrawlPage[]
+  // Unused since Phase 4 (pages are in CrawlPage); kept so old data is not dropped
+  queueData       String?
+  visitedData     String?
+  crawledData     String?
+  errorsData      String?
   createdAt       DateTime @default(now())
   updatedAt       DateTime @default(now()) @updatedAt
+}
+
+// One row per address found by a crawl. This is the crawl's queue and its history, so a job
+// can continue after a pause or a server restart.
+model CrawlPage {
+  id            Int            @id @default(autoincrement())
+  jobId         Int
+  job           CrawlJobRecord @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  url           String
+  urlKey        String         // Normalized address; unique per job, so no page is queued twice
+  depth         Int            // Clicks away from the start page
+  foundOn       String?        // Page that linked here
+  status        String         @default("pending") // pending | fetching | saved | duplicate | failed | skipped
+  attempts      Int            @default(0) // Requests made for this page
+  nextAttemptAt DateTime?      // When a temporary failure is tried again
+  errorCode     String?
+  errorMessage  String?
+  httpStatus    Int?
+  title         String?
+  noteId        Int?
+  note          Note?          @relation(fields: [noteId], references: [id], onDelete: SetNull)
+  finishedAt    DateTime?
+  createdAt     DateTime       @default(now())
+
+  @@unique([jobId, urlKey])
+  @@index([jobId, status])
+  @@index([noteId])
 }
 
 model MonitoredSite {
