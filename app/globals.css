@@ -1,33 +1,133 @@
 @import "tailwindcss";
 
-:root {
-  --background: #0a0c10;
-  --foreground: #f8fafc;
-}
+/* ==========================================================
+   DESIGN TOKENS
+   Components use the names below (bg-surface, text-ink-muted, border-line...)
+   and never fixed colours, so light and dark mode need no overrides.
+   ========================================================== */
 
+:root,
 html.light {
-  --background: #f8fafc;
-  --foreground: #0f172a;
+  --canvas: #fafafa;
+  --surface: #ffffff;
+  --subtle: #f4f4f5;
+  --subtle-hover: #ececee;
+  --line: #e4e4e7;
+  --line-strong: #d4d4d8;
+  --ink: #18181b;
+  --ink-muted: #52525b;
+  --ink-faint: #6b6b76;
+  --accent: #4f46e5;
+  --accent-hover: #4338ca;
+  --accent-ink: #4338ca;
+  --accent-soft: #eef2ff;
+  --on-accent: #ffffff;
+  --scrim: rgb(0 0 0 / 0.45);
+  --positive: #047857;
+  --positive-soft: #ecfdf5;
+  --caution: #b45309;
+  --caution-soft: #fffbeb;
+  --negative: #be123c;
+  --negative-soft: #fff1f2;
+  --elevation-card: 0 1px 2px rgb(0 0 0 / 0.04);
+  --elevation-popover: 0 12px 32px -8px rgb(0 0 0 / 0.16), 0 2px 6px rgb(0 0 0 / 0.06);
   color-scheme: light;
 }
 
 html.dark {
-  --background: #0a0c10;
-  --foreground: #f8fafc;
+  --canvas: #0d0e11;
+  --surface: #15161a;
+  --subtle: #1d1f24;
+  --subtle-hover: #272a30;
+  --line: #26282e;
+  --line-strong: #383b43;
+  --ink: #f4f4f5;
+  --ink-muted: #a9abb5;
+  --ink-faint: #8b8e99;
+  --accent: #5b54e8;
+  --accent-hover: #655fe9;
+  --accent-ink: #a5a8fb;
+  --accent-soft: #1f1f3d;
+  --on-accent: #ffffff;
+  --scrim: rgb(0 0 0 / 0.45);
+  --positive: #4ade9f;
+  --positive-soft: #10291f;
+  --caution: #fbbf4d;
+  --caution-soft: #2d2210;
+  --negative: #fb8398;
+  --negative-soft: #321720;
+  --elevation-card: 0 1px 2px rgb(0 0 0 / 0.3);
+  --elevation-popover: 0 16px 40px -8px rgb(0 0 0 / 0.6), 0 2px 6px rgb(0 0 0 / 0.4);
   color-scheme: dark;
 }
 
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
+  --color-canvas: var(--canvas);
+  --color-surface: var(--surface);
+  --color-subtle: var(--subtle);
+  --color-subtle-hover: var(--subtle-hover);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-ink: var(--ink);
+  --color-ink-muted: var(--ink-muted);
+  --color-ink-faint: var(--ink-faint);
+  --color-accent: var(--accent);
+  --color-accent-hover: var(--accent-hover);
+  --color-accent-ink: var(--accent-ink);
+  --color-accent-soft: var(--accent-soft);
+  --color-on-accent: var(--on-accent);
+  --color-scrim: var(--scrim);
+  --color-positive: var(--positive);
+  --color-positive-soft: var(--positive-soft);
+  --color-caution: var(--caution);
+  --color-caution-soft: var(--caution-soft);
+  --color-negative: var(--negative);
+  --color-negative-soft: var(--negative-soft);
+  --shadow-card: var(--elevation-card);
+  --shadow-popover: var(--elevation-popover);
+  --font-sans: var(--font-geist-sans), system-ui, sans-serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, monospace;
+  --animate-enter: enter 140ms ease-out;
+  --animate-drawer: drawer 200ms ease-out;
+
+  @keyframes enter {
+    from {
+      opacity: 0;
+      transform: translateY(4px);
+    }
+  }
+  @keyframes drawer {
+    from {
+      transform: translateX(-100%);
+    }
+  }
 }
 
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
+  background: var(--canvas);
+  color: var(--ink);
+  font-family: var(--font-geist-sans), system-ui, -apple-system, "Segoe UI", sans-serif;
   overflow-x: hidden;
-  transition: background-color 0.25s ease, color 0.25s ease;
+}
+
+/* "ui" marks redesigned areas; the light-mode overrides further down skip them. */
+.ui :is(a, button, input, select, [tabindex]):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.ui :is(button, select, summary):not(:disabled) {
+  cursor: pointer;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
 }
 
 /* Custom Scrollbars */
@@ -37,11 +137,7 @@ body {
 }
 
 ::-webkit-scrollbar-track {
-  background: rgba(255, 255, 255, 0.02);
-}
-
-html.light ::-webkit-scrollbar-track {
-  background: rgba(0, 0, 0, 0.04);
+  background: transparent;
 }
 
 ::-webkit-scrollbar-thumb {
@@ -62,15 +158,14 @@ html.light ::-webkit-scrollbar-thumb:hover {
 }
 
 /* ==========================================================
-   LIGHT MODE COMPLETE COMPONENT & PAGE OVERRIDES
+   LIGHT MODE OVERRIDES FOR PAGES NOT YET REDESIGNED
+   Delete each block once no component uses the classes it targets.
    ========================================================== */
 
 /* Main Canvas & Body Background */
-html.light body,
-html.light main,
 html.light .bg-\[\#0a0c10\] {
-  background-color: #f8fafc !important;
-  color: #0f172a !important;
+  background-color: var(--canvas) !important;
+  color: var(--ink) !important;
 }
 
 /* Cards, Sidebars, Modals & Main Containers */
@@ -110,12 +205,12 @@ html.light .bg-white\/10 {
 }
 
 /* Primary Text & Headings */
-html.light h1,
-html.light h2,
-html.light h3,
-html.light h4,
-html.light h5,
-html.light h6,
+html.light h1:not(.ui *),
+html.light h2:not(.ui *),
+html.light h3:not(.ui *),
+html.light h4:not(.ui *),
+html.light h5:not(.ui *),
+html.light h6:not(.ui *),
 html.light .text-white {
   color: #0f172a !important;
 }
@@ -160,42 +255,42 @@ html.light .border-slate-700 {
 }
 
 /* Forms, Dropdowns, Selects & Inputs */
-html.light input,
-html.light select,
-html.light textarea {
+html.light input:not(.ui *),
+html.light select:not(.ui *),
+html.light textarea:not(.ui *) {
   background-color: #ffffff !important;
   color: #0f172a !important;
   border-color: #cbd5e1 !important;
 }
 
-html.light select option {
+html.light select:not(.ui *) option {
   background-color: #ffffff !important;
   color: #0f172a !important;
 }
 
-html.light input::placeholder,
-html.light textarea::placeholder {
+html.light input:not(.ui *)::placeholder,
+html.light textarea:not(.ui *)::placeholder {
   color: #94a3b8 !important;
 }
 
 /* Tables & Data Grids */
-html.light thead {
+html.light thead:not(.ui *) {
   background-color: #f1f5f9 !important;
   color: #334155 !important;
   border-color: #e2e8f0 !important;
 }
 
-html.light tbody tr {
+html.light tbody:not(.ui *) tr {
   border-color: #f1f5f9 !important;
 }
 
-html.light tbody tr:hover {
+html.light tbody:not(.ui *) tr:hover {
   background-color: #f8fafc !important;
 }
 
 /* Code Blocks & Previews */
-html.light pre,
-html.light code {
+html.light pre:not(.ui *),
+html.light code:not(.ui *) {
   background-color: #f8fafc !important;
   color: #0f172a !important;
   border-color: #e2e8f0 !important;
@@ -224,4 +319,31 @@ html.light .bg-rose-500\/10 {
   background-color: #ffe4e6 !important;
   color: #9f1239 !important;
   border-color: #fecdd3 !important;
+}
+
+/* White text on solid buttons must stay white */
+html.light .bg-indigo-600.text-white,
+html.light .bg-purple-600.text-white,
+html.light .bg-emerald-600.text-white,
+html.light .bg-rose-600.text-white {
+  color: #ffffff !important;
+}
+
+/* Panels and text that the overrides above missed */
+html.light .bg-black\/20,
+html.light .bg-black\/30 {
+  background-color: #f8fafc !important;
+}
+
+html.light .bg-indigo-950\/30,
+html.light .bg-indigo-950\/40 {
+  background-color: #eef2ff !important;
+}
+
+html.light .text-indigo-100 {
+  color: #312e81 !important;
+}
+
+html.light .text-white\/55 {
+  color: #475569 !important;
 }
