@@ -23,24 +23,6 @@ export interface ApiLogItem {
   createdAt: string | Date;
 }
 
-export interface CrawlJobItem {
-  id?: number;
-  jobId: string;
-  seedUrl: string;
-  domain: string;
-  status: "idle" | "crawling" | "paused" | "completed" | "failed" | "canceled";
-  maxPages: number;
-  maxDepth: number;
-  visitedCount: number;
-  progressPercent: number;
-  queueData?: string | null;
-  visitedData?: string | null;
-  crawledData?: string | null;
-  errorsData?: string | null;
-  createdAt: string | Date;
-  updatedAt: string | Date;
-}
-
 export interface MonitoredSiteItem {
   id: number;
   url: string;

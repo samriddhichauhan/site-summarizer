@@ -12,7 +12,6 @@ import { Workspace } from "@/components/reader/Workspace";
 import { ReaderMode } from "@/components/reader/ReaderMode";
 import { CollectionManager } from "@/components/collections/CollectionManager";
 import { DatasetBuilderModal } from "@/components/dataset/DatasetBuilderModal";
-import { DomainCrawlerModal } from "@/components/crawler/DomainCrawlerModal";
 import { StructuredExtractionModal } from "@/components/extraction/StructuredExtractionModal";
 import { ApiKeysManager } from "@/components/developer/ApiKeysManager";
 import { ApiPlaygroundModal } from "@/components/developer/ApiPlaygroundModal";
@@ -54,7 +53,6 @@ function MainDashboard() {
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
   const [isCollectionsModalOpen, setIsCollectionsModalOpen] = useState(false);
   const [isDatasetBuilderOpen, setIsDatasetBuilderOpen] = useState(false);
-  const [isCrawlerModalOpen, setIsCrawlerModalOpen] = useState(false);
   const [isStructuredExtractionOpen, setIsStructuredExtractionOpen] = useState(false);
   const [isPlaygroundOpen, setIsPlaygroundOpen] = useState(false);
   const [noteToEdit, setNoteToEdit] = useState<Note | null>(null);
@@ -200,7 +198,7 @@ function MainDashboard() {
 
   function openCrawler(address = "") {
     setCrawlUrl(address.trim());
-    setIsCrawlerModalOpen(true);
+    goTo("crawler");
   }
 
   function editNote(note: Note) {
@@ -392,7 +390,16 @@ function MainDashboard() {
           </ScraperView>
         )}
 
-        {view === "crawler" && <CrawlerView onStart={() => openCrawler()} />}
+        {view === "crawler" && (
+          <CrawlerView
+            initialUrl={crawlUrl}
+            collections={collections}
+            onArticlesChanged={() => {
+              fetchNotes();
+              refreshOverview();
+            }}
+          />
+        )}
 
         {view === "datasets" && (
           <DatasetStudio
@@ -454,18 +461,6 @@ function MainDashboard() {
       <DatasetBuilderModal
         isOpen={isDatasetBuilderOpen}
         onClose={() => setIsDatasetBuilderOpen(false)}
-        collections={collections}
-        onRefreshData={() => {
-          fetchNotes();
-          refreshOverview();
-        }}
-      />
-
-      {/* Domain Web Crawler Modal */}
-      <DomainCrawlerModal
-        isOpen={isCrawlerModalOpen}
-        initialUrl={crawlUrl}
-        onClose={() => setIsCrawlerModalOpen(false)}
         collections={collections}
         onRefreshData={() => {
           fetchNotes();
