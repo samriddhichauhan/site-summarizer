@@ -8,6 +8,8 @@ import { useToast } from "../ui/Toast";
 
 interface DomainCrawlerModalProps {
   isOpen: boolean;
+  /** Address to fill in when the dialog opens. */
+  initialUrl?: string;
   onClose: () => void;
   collections: Collection[];
   onRefreshData: () => void;
@@ -15,6 +17,7 @@ interface DomainCrawlerModalProps {
 
 export function DomainCrawlerModal({
   isOpen,
+  initialUrl = "",
   onClose,
   collections,
   onRefreshData,
@@ -25,6 +28,12 @@ export function DomainCrawlerModal({
   const [activeJobId, setActiveJobId] = useState<string | null>(null);
   const [jobStatus, setJobStatus] = useState<CrawlJobStatus | null>(null);
   const [isStarting, setIsStarting] = useState(false);
+
+  const [wasOpen, setWasOpen] = useState(isOpen);
+  if (isOpen !== wasOpen) {
+    setWasOpen(isOpen);
+    if (isOpen && initialUrl && !activeJobId) setSeedUrl(initialUrl);
+  }
 
   const { toast } = useToast();
   const pollTimerRef = useRef<NodeJS.Timeout | null>(null);

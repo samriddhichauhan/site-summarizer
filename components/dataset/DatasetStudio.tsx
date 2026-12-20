@@ -5,10 +5,12 @@ import { DatasetRecordItem, DatasetQualityReport } from "@/types/platform";
 import { useToast } from "@/components/ui/Toast";
 
 interface DatasetStudioProps {
+  /** Saved dataset to show first. */
+  initialDatasetId?: number | null;
   onOpenDatasetBuilder?: () => void;
 }
 
-export function DatasetStudio({ onOpenDatasetBuilder }: DatasetStudioProps) {
+export function DatasetStudio({ initialDatasetId = null, onOpenDatasetBuilder }: DatasetStudioProps) {
   const [datasets, setDatasets] = useState<DatasetRecordItem[]>([]);
   const [selectedDataset, setSelectedDataset] = useState<DatasetRecordItem | null>(null);
   const [loading, setLoading] = useState(false);
@@ -53,7 +55,7 @@ export function DatasetStudio({ onOpenDatasetBuilder }: DatasetStudioProps) {
           if (prev && allDatasets.some((d) => d.id === prev.id)) {
             return allDatasets.find((d) => d.id === prev.id) || liveRecord;
           }
-          return liveRecord;
+          return allDatasets.find((d) => d.id === initialDatasetId) ?? liveRecord;
         });
       } else {
         setDatasets(savedDatasets);
