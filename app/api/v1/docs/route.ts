@@ -63,24 +63,75 @@ export const GET = apiRoute({ access: "public", route: "/api/v1/docs" }, async (
         },
       },
       "/crawl": {
+        get: {
+          summary: "List crawls",
+          description: "Most recent crawls with status and progress. Use ?limit= (1-100, default 20).",
+          responses: { 200: { description: "Crawl jobs" } },
+        },
         post: {
-          summary: "Start domain crawler job",
-          description: "Recursively crawl internal URLs for a target domain up to specified depth & page limit.",
+          summary: "Start a crawl",
+          description:
+            "Follows links on one website (same host, with or without www) and saves each page as an article. Runs in the background and continues after a server restart. robots.txt, Crawl-delay and nofollow are respected. Temporary failures are tried up to 3 times.",
           requestBody: {
             required: true,
             content: {
               "application/json": {
                 schema: {
                   type: "object",
+                  required: ["url"],
                   properties: {
-                    url: { type: "string", example: "https://news.ycombinator.com" },
-                    maxPages: { type: "integer", example: 50 },
+                    url: { type: "string", example: "https://example.com" },
+                    maxPages: { type: "integer", minimum: 1, maximum: 500, default: 50, description: "Pages requested at most, including failed ones" },
+                    maxDepth: { type: "integer", minimum: 0, maximum: 10, default: 3, description: "Links followed from the start page; 0 reads only that page" },
+                    delayMs: { type: "integer", minimum: 500, maximum: 60000, default: 1000, description: "Pause between requests; a longer Crawl-delay in robots.txt wins" },
+                    timeoutMs: { type: "integer", minimum: 5000, maximum: 60000, default: 25000, description: "Limit for one request" },
+                    collectionId: { type: "integer", description: "Folder for the articles" },
+                    model: { type: "string", description: "AI model for the summaries" },
                   },
                 },
               },
             },
           },
-          responses: { 200: { description: "Crawler job started" } },
+          responses: {
+            200: { description: "Crawl started, or queued behind other crawls" },
+            400: { description: "Invalid setting, or an address that is not public (unsafe_url)" },
+          },
+        },
+      },
+      "/crawl/{jobId}": {
+        get: {
+          summary: "Crawl status",
+          description: "Status (queued, crawling, paused, completed, failed, canceled), progress, saved pages and errors.",
+          responses: { 200: { description: "Crawl job" }, 404: { description: "No such crawl" } },
+        },
+        post: {
+          summary: "Pause, resume or cancel a crawl",
+          description: "Pause and cancel also stop the request in progress. A canceled crawl cannot be resumed; a failed one can.",
+          requestBody: {
+            required: true,
+            content: {
+              "application/json": {
+                schema: {
+                  type: "object",
+                  required: ["action"],
+                  properties: { action: { type: "string", enum: ["pause", "resume", "cancel"] } },
+                },
+              },
+            },
+          },
+          responses: {
+            200: { description: "Crawl job after the change" },
+            404: { description: "No such crawl" },
+            409: { description: "Not possible in the crawl's current state" },
+          },
+        },
+      },
+      "/crawl/{jobId}/pages": {
+        get: {
+          summary: "Pages of a crawl",
+          description:
+            "Every page found, with status (pending, fetching, saved, duplicate, failed, skipped), depth, number of tries and the reason when it was not read. Use ?status=, ?limit= (1-200) and ?offset=.",
+          responses: { 200: { description: "Pages and their total number" }, 404: { description: "No such crawl" } },
         },
       },
       "/clean": {
