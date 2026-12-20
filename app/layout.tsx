@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
+import { InlineScript } from "@/components/ui/InlineScript";
+import { THEME_SCRIPT } from "@/components/ui/theme-script";
 import { ThemeProvider } from "@/components/ui/ThemeProvider";
 
 const geistSans = Geist({
@@ -30,6 +32,7 @@ export default function RootLayout({
       suppressHydrationWarning
     >
       <body className="min-h-full flex flex-col">
+        <InlineScript html={THEME_SCRIPT} />
         <ThemeProvider>{children}</ThemeProvider>
       </body>
     </html>
