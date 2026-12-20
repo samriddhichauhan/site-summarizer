@@ -306,7 +306,7 @@ export function Workspace({
 
         {/* Content Body View */}
         {viewMode === "chat" ? (
-          <ChatPanel note={note} selectedModel={selectedModel} />
+          <ChatPanel key={note.id} note={note} selectedModel={selectedModel} />
         ) : viewMode === "smartData" ? (
           <div className="rounded-2xl border border-white/10 bg-black/50 p-5 space-y-4">
             <div className="flex items-center justify-between border-b border-white/10 pb-3">

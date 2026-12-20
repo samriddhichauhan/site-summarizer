@@ -18,6 +18,8 @@ const POLICY: Record<string, Partial<Record<string, RouteAccess>>> = {
   // Dashboard only (signed-in session; API keys refused)
   "/api/scrape": { POST: "session" },
   "/api/chat": { POST: "session" },
+  "/api/assistant": { GET: "session", POST: "session", DELETE: "session" },
+  "/api/assistant/scopes": { GET: "session" },
   "/api/notes": { GET: "session" },
   "/api/notes/[id]": { GET: "session", PATCH: "session", DELETE: "session" },
   "/api/notes/[id]/chat": { GET: "session", DELETE: "session" },
