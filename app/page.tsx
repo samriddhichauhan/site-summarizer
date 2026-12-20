@@ -18,7 +18,7 @@ import { DatasetStudio } from "@/components/dataset/DatasetStudio";
 import { WorkflowBuilder } from "@/components/workflow/WorkflowBuilder";
 import { SiteMonitorManager } from "@/components/monitoring/SiteMonitorManager";
 import { IntegrationsManager } from "@/components/integrations/IntegrationsManager";
-import { AiAssistantDrawer } from "@/components/chat/AiAssistantDrawer";
+import { AiAssistant } from "@/components/chat/AiAssistant";
 import { ToastProvider, useToast } from "@/components/ui/Toast";
 import { AuthGate } from "@/components/auth/AuthGate";
 import { NoteCardSkeleton } from "@/components/ui/Skeleton";
@@ -32,7 +32,7 @@ function MainDashboard() {
   const [notes, setNotes] = useState<Note[]>([]);
   const [notesLoading, setNotesLoading] = useState(true);
   const [selectedNote, setSelectedNote] = useState<Note | null>(null);
-  const [selectedModel, setSelectedModel] = useState("phi:latest");
+  const [selectedModel, setSelectedModel] = useState(""); // empty: the server uses its configured model
   const [collections, setCollections] = useState<Collection[]>([]);
 
   // Filter & Search State
@@ -498,7 +498,7 @@ function MainDashboard() {
 
         {activeTab === "integrations" && <IntegrationsManager />}
 
-        {activeTab === "assistant" && <AiAssistantDrawer />}
+        {activeTab === "assistant" && <AiAssistant selectedModel={selectedModel} />}
       </div>
 
       {/* Reader Mode Full Overlay */}
