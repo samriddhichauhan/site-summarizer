@@ -26,6 +26,26 @@ export interface SafeFetchOptions {
   maxBytes?: number;
   maxRedirects?: number;
   headers?: Record<string, string>;
+  signal?: AbortSignal;
+  /** Called with each redirect target, after the address check; throw to refuse it. */
+  beforeRedirect?: (url: URL) => Promise<void>;
+}
+
+/** Thrown by a beforeRedirect callback. `code` says why, e.g. "robots_disallowed". */
+export class RedirectRefusedError extends ApiError {
+  constructor(code: string, message: string) {
+    super(422, code, message);
+    this.name = "RedirectRefusedError";
+  }
+}
+
+/**
+ * Signal for one request: the caller's own, plus a hard limit. axios's timeout alone
+ * only notices silence, so a server sending one byte at a time could hold it open.
+ */
+function requestSignal(options: SafeFetchOptions): AbortSignal {
+  const limit = AbortSignal.timeout(options.timeoutMs ?? DEFAULT_FETCH_TIMEOUT_MS);
+  return options.signal ? AbortSignal.any([options.signal, limit]) : limit;
 }
 
 export interface SafeFetchResult {
@@ -45,7 +65,7 @@ export function toFetchError(err: unknown): ApiError {
   if (code === "EBLOCKEDADDRESS" || message.includes(BLOCKED_URL_MESSAGE)) {
     return new UrlSafetyError(BLOCKED_URL_MESSAGE);
   }
-  if (code === "ECONNABORTED" || code === "ETIMEDOUT" || /timeout/i.test(message)) {
+  if (code === "ECONNABORTED" || code === "ETIMEDOUT" || code === "ERR_CANCELED" || /timeout/i.test(message)) {
     return new ApiError(504, "upstream_timeout", "The website took too long to respond.");
   }
   if (/maxContentLength|maxBodyLength/i.test(message)) {
@@ -72,6 +92,7 @@ export async function safeGet(rawUrl: string, options: SafeFetchOptions = {}): P
   const maxRedirects = options.maxRedirects ?? DEFAULT_MAX_REDIRECTS;
   const maxBytes = options.maxBytes ?? DEFAULT_MAX_RESPONSE_BYTES;
   let current = await assertPublicUrl(rawUrl);
+  options.signal?.throwIfAborted();
 
   for (let hop = 0; hop <= maxRedirects; hop++) {
     let res: AxiosResponse<string>;
@@ -88,8 +109,10 @@ export async function safeGet(rawUrl: string, options: SafeFetchOptions = {}): P
         httpAgent,
         httpsAgent,
         proxy: false,
+        signal: requestSignal(options),
       });
     } catch (err) {
+      options.signal?.throwIfAborted();
       throw toFetchError(err);
     }
 
@@ -102,6 +125,8 @@ export async function safeGet(rawUrl: string, options: SafeFetchOptions = {}): P
         throw badGateway("The website returned an invalid redirect.");
       }
       current = await assertPublicUrl(next.href);
+      await options.beforeRedirect?.(current);
+      options.signal?.throwIfAborted();
       continue;
     }
 
@@ -136,6 +161,7 @@ export async function safeRequest(
   let method = (options.method || "GET").toUpperCase();
   let data = options.data ?? undefined;
   let current = await assertPublicUrl(rawUrl);
+  options.signal?.throwIfAborted();
 
   for (let hop = 0; hop <= maxRedirects; hop++) {
     let res: AxiosResponse<ArrayBuffer>;
@@ -154,8 +180,10 @@ export async function safeRequest(
         httpAgent,
         httpsAgent,
         proxy: false,
+        signal: requestSignal(options),
       });
     } catch (err) {
+      options.signal?.throwIfAborted();
       throw toFetchError(err);
     }
 
@@ -168,6 +196,8 @@ export async function safeRequest(
         throw badGateway("The website returned an invalid redirect.");
       }
       current = await assertPublicUrl(next.href);
+      await options.beforeRedirect?.(current);
+      options.signal?.throwIfAborted();
       if (res.status === 301 || res.status === 302 || res.status === 303) {
         method = method === "HEAD" ? "HEAD" : "GET";
         data = undefined;
