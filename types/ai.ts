@@ -24,6 +24,7 @@ export interface AiStatus {
 export interface AISummarizeOptions {
   model?: string;
   timeoutMs?: number;
+  signal?: AbortSignal;
 }
 
 /**

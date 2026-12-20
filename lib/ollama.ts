@@ -51,8 +51,9 @@ Respond strictly in valid JSON format matching this exact schema:
 
   let rawText: string;
   try {
-    rawText = await chatOnce({ model: modelToUse, prompt, temperature: 0.2, timeoutMs });
+    rawText = await chatOnce({ model: modelToUse, prompt, temperature: 0.2, timeoutMs, signal: options.signal });
   } catch (error) {
+    options.signal?.throwIfAborted();
     const classified = classifyOllamaError(error, modelToUse);
     logger.warn("summary.ai_failed", { code: classified.code, model: modelToUse, error });
     return { ...generateExtractiveSummary(content, title, modelToUse), aiError: classified.message };

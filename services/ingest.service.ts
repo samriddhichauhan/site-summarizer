@@ -50,12 +50,18 @@ export class IngestService {
     model?: string;
     collectionId?: number;
     withTags?: boolean;
+    /** Stops before anything is saved. */
+    signal?: AbortSignal;
   }): Promise<IngestResult> {
     const { scrape } = input;
     if (!scrape.success || !scrape.article) throw scrapeFailureError(scrape);
     const article = scrape.article;
 
-    const summary = await SummaryService.summarize(article.textContent, article.title, { model: input.model });
+    const summary = await SummaryService.summarize(article.textContent, article.title, {
+      model: input.model,
+      signal: input.signal,
+    });
+    input.signal?.throwIfAborted();
 
     const note = await NoteService.upsertNote({
       url: input.url,

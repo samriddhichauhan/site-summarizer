@@ -36,6 +36,7 @@ export class SummaryService {
   ): Promise<AISummarizeResult> {
     const release = await this.aiLock.acquire();
     try {
+      options.signal?.throwIfAborted();
       return await generateAISummary(content, title, options);
     } finally {
       release();
