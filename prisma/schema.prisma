@@ -25,7 +25,7 @@ model Note {
   publishedAt   DateTime?
   isFavorite    Boolean       @default(false)
   lastOpenedAt  DateTime?
-  embedding     String?       // JSON stringified float vector array
+  embedding     String?       // Unused since Phase 3 (vectors are in NoteChunk); kept so old data is not dropped
   extractedData String?       // JSON stringified ExtractedSmartData schema object
   // Provenance of the stored content (Phase 2)
   finalUrl      String?       // URL after redirects that the content was actually read from
@@ -40,6 +40,7 @@ model Note {
   tags          Tag[]         @relation("NoteToTag")
   chatMessages  ChatMessage[]
   scrapes       ScrapeRecord[]
+  chunks        NoteChunk[]
 
   @@index([contentHash])
 }
@@ -53,6 +54,7 @@ model Collection {
   createdAt   DateTime @default(now())
   updatedAt   DateTime @default(now()) @updatedAt
   notes       Note[]
+  assistantMessages AssistantMessage[]
 }
 
 model Tag {
@@ -69,7 +71,40 @@ model ChatMessage {
   note      Note     @relation(fields: [noteId], references: [id], onDelete: Cascade)
   role      String   // "user" | "assistant"
   content   String
+  metaJson  String?  // JSON: model, retrieval method and sources of an assistant answer
   createdAt DateTime @default(now())
+}
+
+// --- AI Assistant (Phase 3) ---
+
+// Embedding of one passage of a note. Rebuilt when the note text or the embedding model changes.
+model NoteChunk {
+  id             Int    @id @default(autoincrement())
+  noteId         Int
+  note           Note   @relation(fields: [noteId], references: [id], onDelete: Cascade)
+  position       Int
+  embedding      Bytes  // Float32 values
+  embeddingModel String
+  contentHash    String // SHA-256 of the title and text the chunks were built from
+
+  @@unique([noteId, position])
+}
+
+// Assistant tab conversations. Each scope (whole library, one folder, one dataset) has its
+// own history; conversations about a single article are in ChatMessage.
+model AssistantMessage {
+  id           Int            @id @default(autoincrement())
+  scope        String         // library | collection | dataset
+  collectionId Int?
+  collection   Collection?    @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+  datasetId    Int?
+  dataset      DatasetRecord? @relation(fields: [datasetId], references: [id], onDelete: Cascade)
+  role         String         // "user" | "assistant"
+  content      String
+  metaJson     String?
+  createdAt    DateTime       @default(now())
+
+  @@index([scope, collectionId, datasetId])
 }
 
 // --- DataForge AI Platform Models ---
@@ -176,6 +211,7 @@ model DatasetRecord {
   dataJson     String   // JSON stringified rows
   createdAt    DateTime @default(now())
   updatedAt    DateTime @default(now()) @updatedAt
+  assistantMessages AssistantMessage[]
 }
 
 model IntegrationConfig {
