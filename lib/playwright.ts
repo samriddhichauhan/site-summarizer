@@ -66,9 +66,13 @@ export async function scrapeUrlAdvanced(
           args.push("--no-sandbox", "--disable-setuid-sandbox");
         }
         browser = await chromium.launch({ headless: true, args });
+        options.signal?.throwIfAborted();
+        const opened = browser;
+        options.signal?.addEventListener("abort", () => void opened.close().catch(() => undefined), { once: true });
 
         const context = await browser.newContext({
           userAgent:
+            options.customHeaders?.["User-Agent"] ??
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36",
           viewport: { width: 1280, height: 800 },
           serviceWorkers: "block",
@@ -99,6 +103,9 @@ export async function scrapeUrlAdvanced(
           if (++requestCount > MAX_BROWSER_REQUESTS) return route.abort();
 
           try {
+            // Links and scripts can send the page itself elsewhere; that needs the same permission as a redirect.
+            const isPage = request.isNavigationRequest() && request.frame().parentFrame() === null;
+            if (isPage) await options.beforeRedirect?.(new URL(url));
             const rawHeaders: Record<string, string> = await request.allHeaders();
             const headers: Record<string, string> = {};
             for (const [k, v] of Object.entries(rawHeaders)) {
@@ -111,6 +118,8 @@ export async function scrapeUrlAdvanced(
               data: request.postDataBuffer(),
               timeoutMs: 20_000,
               maxBytes: MAX_RESOURCE_BYTES,
+              signal: options.signal,
+              beforeRedirect: isPage ? options.beforeRedirect : undefined,
             });
             const responseHeaders: Record<string, string> = {};
             for (const [k, v] of Object.entries(res.headers)) {
@@ -182,11 +191,16 @@ export async function scrapeUrlAdvanced(
         return { ...parsedResult, fetchMethod: "browser", fetchedAt, screenshotBase64 };
       }
     } catch (err) {
+      options.signal?.throwIfAborted();
       logger.warn("playwright.render_failed", { error: err });
     } finally {
       if (browser) await browser.close().catch(() => undefined);
     }
   }
 
+  // The caller already made a plain request and only wanted to know whether a browser helps.
+  if (options.browserFallback === "no-text") {
+    return { success: false, errorCode: "empty_content", error: "The page could not be rendered in a browser." };
+  }
   return await standardScrapeUrl(target, options);
 }

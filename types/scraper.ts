@@ -3,6 +3,17 @@ export interface ScrapeOptions {
   /** Set by the caller that did the fetch, so parse results carry it. */
   fetchMethod?: "static" | "browser";
   customHeaders?: Record<string, string>;
+  /** Stops the work and every request it makes. The scrape then rejects. */
+  signal?: AbortSignal;
+  /** Called before a redirect is followed; throw RedirectRefusedError to refuse it. */
+  beforeRedirect?: (url: URL) => Promise<void>;
+  /** Return the addresses the page links to (ScrapeResult.pageLinks). */
+  collectLinks?: boolean;
+  /**
+   * When a page is also rendered in a browser. "any-failure" (default) also retries pages that
+   * refused the request; "no-text" only renders pages that need JavaScript to show their text.
+   */
+  browserFallback?: "any-failure" | "no-text";
 }
 
 export interface ExtractedHeading {
@@ -98,6 +109,12 @@ export interface ScrapeResult {
   /** URL the content was read from, after redirects. */
   finalUrl?: string;
   fetchMethod?: "static" | "browser";
+  /** True when the same request may work later (timeout, overload, connection problem). */
+  temporary?: boolean;
+  /** How long the website asked to wait before the next request. */
+  retryAfterMs?: number;
+  /** Set with ScrapeOptions.collectLinks, also when the page has no readable text. */
+  pageLinks?: string[];
   /** Non-fatal notes about content quality (e.g. "little readable text"). */
   warnings?: string[];
   /** ScrapeRecord id when the attempt was recorded. */

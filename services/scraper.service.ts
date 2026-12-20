@@ -25,7 +25,12 @@ export class ScraperService {
 
     // Thin or missing content usually means a JavaScript-rendered page.
     const thin = staticResult.success && (staticResult.article?.textContent.trim().length ?? 0) < 100;
-    const retry = thin || (!staticResult.success && BROWSER_RETRY_CODES.has(staticResult.errorCode ?? ""));
+    const retry =
+      thin ||
+      (!staticResult.success &&
+        (options.browserFallback === "no-text"
+          ? staticResult.errorCode === "empty_content"
+          : BROWSER_RETRY_CODES.has(staticResult.errorCode ?? "")));
 
     if (retry) {
       logger.info("scraper.dynamic_fallback", { host: new URL(target).host, reason: staticResult.errorCode ?? "thin" });
@@ -33,12 +38,13 @@ export class ScraperService {
         const dynamicResult = await scrapeUrlAdvanced(target, {
           ...options,
           useDynamicBrowser: true,
-          timeoutMs: 35000,
+          timeoutMs: options.browserFallback === "no-text" ? options.timeoutMs : 35000,
         });
         if (dynamicResult.success && dynamicResult.fetchMethod === "browser" && (dynamicResult.article?.textContent.trim().length ?? 0) > 50) {
           result = dynamicResult;
         }
       } catch (err) {
+        options.signal?.throwIfAborted();
         logger.warn("scraper.dynamic_failed", { error: err });
       }
     }

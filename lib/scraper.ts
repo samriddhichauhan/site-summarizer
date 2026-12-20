@@ -1,7 +1,7 @@
 import * as cheerio from "cheerio";
 import { createHash } from "node:crypto";
 import { cleanHtmlForReadability, extractPageText, normalizeText } from "@/lib/html-cleaner";
-import { DEFAULT_FETCH_TIMEOUT_MS, safeGet, toFetchError } from "@/lib/security/safe-http";
+import { DEFAULT_FETCH_TIMEOUT_MS, RedirectRefusedError, safeGet, toFetchError } from "@/lib/security/safe-http";
 import { UrlSafetyError } from "@/lib/security/url-guard";
 import { logger } from "@/lib/logger";
 import { Readability } from "@mozilla/readability";
@@ -67,6 +67,41 @@ export function looksBlocked(status: number, html: string): boolean {
   return status >= 500 || visible.length < 2_000;
 }
 
+const TEMPORARY_STATUSES = new Set([408, 425, 429, 500, 502, 503, 504]);
+const TEMPORARY_FETCH_ERRORS = new Set(["upstream_timeout", "dns_failure", "bad_gateway"]);
+
+/** Retry-After is either a number of seconds or a date. */
+function retryAfterMs(value: string | undefined): number | undefined {
+  if (!value) return undefined;
+  const ms = /^\d+$/.test(value.trim()) ? Number(value) * 1000 : Date.parse(value) - Date.now();
+  return ms > 0 ? ms : undefined;
+}
+
+/** http(s) addresses in a page's links, without those the page asks robots not to follow. */
+export function collectPageLinks($: cheerio.CheerioAPI, pageUrl: string): string[] {
+  const robotsMeta = $('meta[name="robots" i]').attr("content") ?? "";
+  if (/\b(nofollow|none)\b/i.test(robotsMeta)) return [];
+  let base = pageUrl;
+  try {
+    base = new URL($("base[href]").attr("href") ?? "", pageUrl).href;
+  } catch {
+    // An invalid <base> is ignored, as browsers do.
+  }
+  const links = new Set<string>();
+  $("a[href], area[href]").each((_, el) => {
+    if (/\bnofollow\b/i.test($(el).attr("rel") ?? "")) return;
+    try {
+      const url = new URL($(el).attr("href")!, base);
+      if (url.protocol !== "http:" && url.protocol !== "https:") return;
+      url.hash = "";
+      links.add(url.href);
+    } catch {
+      // not an address
+    }
+  });
+  return [...links];
+}
+
 function failure(
   errorCode: ScrapeErrorCode,
   error: string,
@@ -88,6 +123,8 @@ export async function scrapeUrl(urlStr: string, options: ScrapeOptions = {}): Pr
   try {
     response = await safeGet(urlStr, {
       timeoutMs,
+      signal: options.signal,
+      beforeRedirect: options.beforeRedirect,
       headers: {
         "User-Agent": getRandomUserAgent(),
         Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
@@ -98,15 +135,27 @@ export async function scrapeUrl(urlStr: string, options: ScrapeOptions = {}): Pr
       },
     });
   } catch (error: unknown) {
-    if (error instanceof UrlSafetyError) throw error;
+    options.signal?.throwIfAborted();
+    if (error instanceof UrlSafetyError || error instanceof RedirectRefusedError) throw error;
     const safe = toFetchError(error);
     logger.warn("scraper.fetch_failed", { code: safe.code, error });
     const code: ScrapeErrorCode = safe.code === "upstream_timeout" ? "timeout" : "fetch_failed";
-    return failure(code, safe.message, { fetchMethod: "static", fetchedAt });
+    return failure(code, safe.message, {
+      fetchMethod: "static",
+      fetchedAt,
+      temporary: TEMPORARY_FETCH_ERRORS.has(safe.code),
+    });
   }
 
   const contentType = headerValue(response.headers, "content-type")?.split(";")[0].trim().toLowerCase();
-  const meta = { httpStatus: response.status, contentType, finalUrl: response.url, fetchMethod: "static" as const, fetchedAt };
+  const page = { httpStatus: response.status, contentType, finalUrl: response.url, fetchMethod: "static" as const, fetchedAt };
+  const meta = {
+    ...page,
+    ...(TEMPORARY_STATUSES.has(response.status) && {
+      temporary: true,
+      retryAfterMs: retryAfterMs(headerValue(response.headers, "retry-after")),
+    }),
+  };
   const html = response.body || "";
 
   if (looksBlocked(response.status, html)) {
@@ -163,6 +212,8 @@ export function parseHtmlContent(html: string, urlStr: string, options: ScrapeOp
     return failure("parse_failed", "The page's HTML could not be parsed.", { fetchMethod, finalUrl: urlStr });
   }
 
+  const pageLinks = options.collectLinks ? collectPageLinks($, urlStr) : undefined;
+
   // Primary parser: Mozilla Readability on HTML with ads, banners and hidden nodes removed.
   let article: ReturnType<Readability["parse"]> = null;
   try {
@@ -198,7 +249,7 @@ export function parseHtmlContent(html: string, urlStr: string, options: ScrapeOp
     return failure(
       "empty_content",
       "The page has no readable text content. It may need JavaScript to render, or be an image/video-only page.",
-      { fetchMethod, finalUrl: urlStr, warnings }
+      { fetchMethod, finalUrl: urlStr, warnings, pageLinks }
     );
   }
 
@@ -207,6 +258,7 @@ export function parseHtmlContent(html: string, urlStr: string, options: ScrapeOp
     success: true,
     finalUrl: urlStr,
     fetchMethod,
+    pageLinks,
     warnings: warnings.length ? warnings : undefined,
     article: {
       title,
