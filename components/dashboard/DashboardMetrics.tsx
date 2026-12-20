@@ -27,7 +27,7 @@ export function DashboardMetrics({ stats }: DashboardMetricsProps) {
             Total Scraped Articles
           </p>
           <p className="mt-2 text-3xl font-extrabold tracking-tight text-white">{totalNotes}</p>
-          <span className="mt-1 block text-xs text-white/40">100% Vector Embedded</span>
+          <span className="mt-1 block text-xs text-white/40">Searchable by the AI Assistant</span>
         </div>
 
         <div className="rounded-3xl border border-white/10 bg-gradient-to-br from-purple-900/30 to-slate-900/60 p-5 shadow-xl">
@@ -94,7 +94,7 @@ export function DashboardMetrics({ stats }: DashboardMetricsProps) {
             </div>
             <div className="flex items-center justify-between border-b border-white/5 pb-2">
               <span className="text-white/60">Embeddings Vectorizer</span>
-              <span className="font-semibold text-purple-300">128-Dim Hybrid Vector</span>
+              <span className="font-semibold text-purple-300">Ollama Embedding Model</span>
             </div>
             <div className="flex items-center justify-between border-b border-white/5 pb-2">
               <span className="text-white/60">Similarity Engine</span>

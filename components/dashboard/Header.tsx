@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { OllamaModel } from "@/types/ai";
+import { AiStatus } from "@/types/ai";
 import { useAuth } from "@/components/auth/AuthGate";
 
 export type ActiveTabType =
@@ -32,7 +32,8 @@ export function Header({
   onOpenCollections,
   onOpenPlayground,
 }: HeaderProps) {
-  const [models, setModels] = useState<OllamaModel[]>([]);
+  const [ai, setAi] = useState<AiStatus | null>(null);
+  const models = (ai?.models ?? []).filter((m) => m.kind !== "embedding");
   const { signOut } = useAuth();
 
   useEffect(() => {
@@ -43,14 +44,16 @@ export function Header({
     try {
       const res = await fetch("/api/models");
       const data = await res.json();
-      if (data.success && Array.isArray(data.models) && data.models.length > 0) {
-        setModels(data.models);
-        if (!selectedModel) {
-          onModelChange(data.models[0].name);
-        }
-      }
+      if (!res.ok || !data.success) return;
+      const status = data as AiStatus;
+      setAi(status);
+      // Preselect the configured model; if it is not installed, the first one that is.
+      const chatModels = status.models.filter((m) => m.kind !== "embedding");
+      const full = (name: string) => (name.includes(":") ? name : `${name}:latest`);
+      const preferred = chatModels.find((m) => full(m.name) === full(status.defaultModel)) ?? chatModels[0];
+      if (!selectedModel && preferred) onModelChange(preferred.name);
     } catch {
-      // Fallback
+      // The selector shows that no models are available.
     }
   }
 
@@ -111,6 +114,10 @@ export function Header({
             <span className="text-white/40">Ollama:</span>
             <select
               value={selectedModel}
+              aria-label="AI model"
+              onFocus={() => {
+                if (models.length === 0) fetchModels();
+              }}
               onChange={(e) => onModelChange(e.target.value)}
               className="bg-transparent text-white font-medium outline-none cursor-pointer"
             >
@@ -121,8 +128,8 @@ export function Header({
                   </option>
                 ))
               ) : (
-                <option value="phi:latest">
-                  phi:latest
+                <option value={selectedModel}>
+                  {!ai ? "Loading..." : ai.available ? "No models installed" : "Not running"}
                 </option>
               )}
             </select>
