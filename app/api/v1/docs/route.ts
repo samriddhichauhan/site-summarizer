@@ -115,7 +115,11 @@ export const GET = apiRoute({ access: "public", route: "/api/v1/docs" }, async (
         post: {
           summary: "Generate semantic embeddings",
           description: "Compute vector embeddings or cosine similarity score between text pairs.",
-          responses: { 200: { description: "Vector generated" } },
+          responses: {
+            200: { description: "Vector generated; 'model' names the embedding model used" },
+            503: { description: "The embedding model is unavailable (ai_unavailable, ai_model_missing); no vector is returned" },
+            504: { description: "The embedding model timed out" },
+          },
         },
       },
       "/export": {

@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { NextResponse } from "next/server";
 import { ApiError, forbidden } from "@/lib/api/errors";
+import { AI_HTTP_STATUS, AiCallError } from "@/lib/ai/errors";
 import { authenticateRequest, RateLimitedError, type Principal } from "@/lib/auth/authenticate";
 import { clientIp, isSafeMethod } from "@/lib/api/request";
 import { logger } from "@/lib/logger";
@@ -58,6 +59,7 @@ export function errorBody(err: ApiError, requestId: string) {
 
 function mapKnownError(err: unknown): ApiError | null {
   if (err instanceof ApiError) return err;
+  if (err instanceof AiCallError) return new ApiError(AI_HTTP_STATUS[err.code], err.code, err.message);
   const code = (err as { code?: unknown })?.code;
   if (code === "P2025") return new ApiError(404, "not_found", "Resource not found.");
   if (code === "P2002") return new ApiError(409, "conflict", "A resource with this value already exists.");

@@ -1,17 +1,12 @@
 import { prisma } from "@/lib/prisma";
 import { NoteCreateInput, NoteFilter, NoteUpdateInput } from "@/types/note";
-import { generateEmbedding, cosineSimilarity } from "@/lib/embeddings";
+import { RetrievalService } from "@/services/retrieval.service";
 
 export class NoteService {
   static async upsertNote(data: NoteCreateInput) {
     const jsonTakeaways = data.takeaways ? JSON.stringify(data.takeaways) : null;
     const jsonKeywords = data.keywords ? JSON.stringify(data.keywords) : null;
     const jsonExtractedData = data.extractedData ? JSON.stringify(data.extractedData) : null;
-
-    // Generate vector embedding for title + summary + content
-    const textToEmbed = `${data.title} ${data.summary || ""} ${data.tldr || ""} ${data.content.slice(0, 2000)}`;
-    const embeddingVector = await generateEmbedding(textToEmbed);
-    const jsonEmbedding = embeddingVector.length > 0 ? JSON.stringify(embeddingVector) : null;
 
     // Check if tag objects exist or connect/create them
     const tagConnectOrCreate = data.tagNames
@@ -38,7 +33,6 @@ export class NoteService {
         author: data.author,
         publishedAt: data.publishedAt,
         collectionId: data.collectionId,
-        embedding: jsonEmbedding,
         extractedData: jsonExtractedData,
         finalUrl: data.finalUrl,
         contentHash: data.contentHash,
@@ -64,7 +58,6 @@ export class NoteService {
         author: data.author,
         publishedAt: data.publishedAt,
         collectionId: data.collectionId,
-        embedding: jsonEmbedding,
         extractedData: jsonExtractedData,
         finalUrl: data.finalUrl,
         contentHash: data.contentHash,
@@ -174,45 +167,9 @@ export class NoteService {
       },
     });
 
-    // Semantic Vector Search Mode
+    // Semantic search: ranks by meaning, or by keywords for notes without vectors
     if (filter.search?.trim() && filter.isSemantic) {
-      const queryText = filter.search.trim();
-      const queryVector = await generateEmbedding(queryText);
-
-      // Score notes using Cosine Similarity against query vector
-      const scoredNotes = await Promise.all(
-        notes.map(async (note) => {
-          let vec: number[] = [];
-          if (note.embedding) {
-            try {
-              vec = JSON.parse(note.embedding);
-            } catch {
-              vec = [];
-            }
-          }
-
-          if (vec.length === 0) {
-            const textToEmbed = `${note.title} ${note.summary || ""} ${note.content.slice(0, 1500)}`;
-            vec = await generateEmbedding(textToEmbed);
-            // Cache on database
-            if (vec.length > 0) {
-              await prisma.note.update({
-                where: { id: note.id },
-                data: { embedding: JSON.stringify(vec) },
-              });
-            }
-          }
-
-          const score = cosineSimilarity(queryVector, vec);
-          return { note, score };
-        })
-      );
-
-      // Filter out low relevance notes and sort by similarity score descending
-      return scoredNotes
-        .filter((item) => item.score > 0.05)
-        .sort((a, b) => b.score - a.score)
-        .map((item) => item.note);
+      return await RetrievalService.searchNotes(filter.search.trim(), notes);
     }
 
     return notes;
