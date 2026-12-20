@@ -5,6 +5,20 @@ export interface OllamaModel {
   size?: number;
   digest?: string;
   modified_at?: string;
+  /** Embedding models turn text into vectors and cannot chat. */
+  kind?: "chat" | "embedding";
+}
+
+/** GET /api/models */
+export interface AiStatus {
+  /** Whether Ollama answered. */
+  available: boolean;
+  error?: string;
+  models: OllamaModel[];
+  defaultModel: string;
+  defaultModelInstalled: boolean;
+  embedModel: string;
+  embedModelInstalled: boolean;
 }
 
 export interface AISummarizeOptions {
