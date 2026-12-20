@@ -28,6 +28,7 @@ const POLICY: Record<string, Partial<Record<string, RouteAccess>>> = {
   "/api/collections/[id]": { PATCH: "session", DELETE: "session" },
   "/api/tags": { GET: "session", POST: "session" },
   "/api/models": { GET: "session" },
+  "/api/dashboard": { GET: "session" },
   "/api/v1/keys": { GET: "session", POST: "session", DELETE: "session" },
   "/api/v1/integrations": { GET: "session", POST: "session", DELETE: "session" },
 
