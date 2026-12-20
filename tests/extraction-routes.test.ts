@@ -6,7 +6,7 @@ vi.mock("@/lib/playwright", () => ({
 }));
 
 import axios from "axios";
-import ollama from "ollama";
+import { Ollama } from "ollama";
 import { prisma } from "@/lib/prisma";
 import { scrapeUrlAdvanced } from "@/lib/playwright";
 import * as extractStructured from "@/app/api/v1/extract-structured/route";
@@ -49,8 +49,8 @@ let chat: MockInstance<(...args: any[]) => any>;
 beforeEach(async () => {
   await resetContentTables();
   vi.spyOn(axios, "get").mockImplementation((async (url: string) => PAGES[url] ?? htmlResponse("missing", 404)) as never);
-  chat = vi.spyOn(ollama, "chat") as never;
-  vi.spyOn(ollama, "embeddings").mockRejectedValue(ollamaDownError());
+  chat = vi.spyOn(Ollama.prototype, "chat") as never;
+  vi.spyOn(Ollama.prototype, "embed").mockRejectedValue(ollamaDownError());
 });
 afterEach(() => vi.restoreAllMocks());
 

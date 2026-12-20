@@ -1,5 +1,5 @@
-import { generateAISummary, getAvailableModels } from "@/lib/ollama";
-import { AISummarizeOptions, AISummarizeResult, OllamaModel } from "@/types/ai";
+import { generateAISummary } from "@/lib/ollama";
+import { AISummarizeOptions, AISummarizeResult } from "@/types/ai";
 
 class Mutex {
   private queue: (() => void)[] = [];
@@ -28,10 +28,6 @@ class Mutex {
 
 export class SummaryService {
   private static aiLock = new Mutex();
-
-  static async listModels(): Promise<OllamaModel[]> {
-    return await getAvailableModels();
-  }
 
   static async summarize(
     content: string,

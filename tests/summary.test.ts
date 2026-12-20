@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest";
 
-import ollama from "ollama";
+import { Ollama } from "ollama";
 import { generateAISummary } from "@/lib/ollama";
 import { ollamaDownError } from "./helpers";
 
@@ -19,7 +19,7 @@ const CONTENT = [
 const FILLER = ["Review article content for further details.", "Read full article for detailed breakdown", "Overview not provided.", "No TLDR generated."];
 
 beforeEach(() => {
-  chat = vi.spyOn(ollama, "chat") as never;
+  chat = vi.spyOn(Ollama.prototype, "chat") as never;
 });
 afterEach(() => vi.restoreAllMocks());
 

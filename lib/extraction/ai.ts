@@ -1,45 +1,9 @@
-import ollama from "ollama";
+import { chatOnce } from "@/lib/ai/client";
+import { aiConfig } from "@/lib/ai/config";
+import { AiCallError, classifyOllamaError } from "@/lib/ai/errors";
 import { logger } from "@/lib/logger";
 import { parseModelJson } from "./json";
 import { SchemaType } from "./schemas";
-
-export type AiErrorCode = "ai_unavailable" | "ai_model_missing" | "ai_timeout" | "ai_invalid_output" | "ai_error";
-
-export class AiCallError extends Error {
-  constructor(
-    readonly code: AiErrorCode,
-    message: string
-  ) {
-    super(message);
-    this.name = "AiCallError";
-  }
-}
-
-export const DEFAULT_MODEL = () => process.env.OLLAMA_MODEL || "phi:latest";
-
-/** Maps whatever the Ollama client threw to a stable code and a client-safe message. */
-export function classifyOllamaError(err: unknown, model: string): AiCallError {
-  if (err instanceof AiCallError) return err;
-  const e = err as { message?: string; status_code?: number; cause?: { code?: string }; code?: string; name?: string };
-  const message = String(e?.message ?? "");
-  const code = e?.cause?.code ?? e?.code;
-  if (e?.status_code === 404 || /model .*not found|pull the model|no such model/i.test(message)) {
-    return new AiCallError("ai_model_missing", `The AI model "${model}" is not installed in Ollama.`);
-  }
-  if (
-    code === "ECONNREFUSED" ||
-    code === "ENOTFOUND" ||
-    code === "ECONNRESET" ||
-    code === "EHOSTUNREACH" ||
-    /fetch failed|ECONNREFUSED|connect|network|socket hang up/i.test(message)
-  ) {
-    return new AiCallError("ai_unavailable", "The local AI service (Ollama) is not reachable.");
-  }
-  if (e?.name === "AbortError" || /timed out|timeout/i.test(message)) {
-    return new AiCallError("ai_timeout", "The AI model did not respond in time.");
-  }
-  return new AiCallError("ai_error", "The AI model failed to process the request.");
-}
 
 const FIELD_GUIDE: Record<SchemaType, string> = {
   product: `Each item: {"name": string, "price": string|null, "currency": string|null, "rating": string|null, "ratingCount": number|null, "image": string|null, "url": string|null, "brand": string|null, "availability": string|null, "sku": string|null}
@@ -88,29 +52,14 @@ ${linkList ? `\nLINKS ON THE PAGE\n${linkList}\n` : ""}${imageList ? `\nIMAGES O
  * Runs the model and returns the raw list of items it produced (unvalidated).
  * Throws AiCallError for every failure, including unusable output.
  */
-export async function runExtractionModel(prompt: string, model: string, timeoutMs = 90_000): Promise<unknown[]> {
-  let timer: NodeJS.Timeout | undefined;
+export async function runExtractionModel(prompt: string, model: string, timeoutMs = aiConfig.extractionTimeoutMs()): Promise<unknown[]> {
   let content: string;
   try {
-    const timeout = new Promise<never>((_, reject) => {
-      timer = setTimeout(() => reject(new AiCallError("ai_timeout", "The AI model did not respond in time.")), timeoutMs);
-    });
-    const response = await Promise.race([
-      ollama.chat({
-        model,
-        messages: [{ role: "user", content: prompt }],
-        format: "json",
-        options: { temperature: 0 },
-      }),
-      timeout,
-    ]);
-    content = String(response?.message?.content ?? "");
+    content = await chatOnce({ model, prompt, temperature: 0, timeoutMs, json: true });
   } catch (err) {
     const classified = classifyOllamaError(err, model);
     logger.warn("extraction.ai_failed", { code: classified.code, model, error: err });
     throw classified;
-  } finally {
-    if (timer) clearTimeout(timer);
   }
 
   const parsed = parseModelJson(content);

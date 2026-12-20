@@ -1,5 +1,7 @@
 import { ExtractedSmartData } from "@/types/scraper";
-import { AiCallError, AiErrorCode, buildExtractionPrompt, DEFAULT_MODEL, runExtractionModel } from "./ai";
+import { aiConfig } from "@/lib/ai/config";
+import { AI_HTTP_STATUS, AiCallError, AiErrorCode } from "@/lib/ai/errors";
+import { buildExtractionPrompt, runExtractionModel } from "./ai";
 import { SourceIndex } from "./grounding";
 import { dedupe, detectSchemaType, ExtractedRecord, Issue, SchemaType, validateRecord } from "./schemas";
 import { recordsFromJsonLd } from "./structured-data";
@@ -90,7 +92,7 @@ function validateAll(
  */
 export async function extractStructuredData(input: ExtractionInput): Promise<ExtractionOutcome> {
   const schemaType = detectSchemaType(input.instruction);
-  const model = input.model || DEFAULT_MODEL();
+  const model = input.model || aiConfig.chatModel();
   const base = {
     schemaType,
     candidateCount: 0,
@@ -150,7 +152,7 @@ export async function extractStructuredData(input: ExtractionInput): Promise<Ext
     raw = await runExtractionModel(prompt, model, input.timeoutMs);
   } catch (err) {
     const e = err instanceof AiCallError ? err : new AiCallError("ai_error", "The AI model failed to process the request.");
-    const unavailable = e.code === "ai_unavailable" || e.code === "ai_model_missing" || e.code === "ai_timeout";
+    const unavailable = AI_HTTP_STATUS[e.code] === 503 || e.code === "ai_timeout";
     return {
       ...base,
       status: unavailable ? "unavailable" : "failed",

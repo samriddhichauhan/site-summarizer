@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest";
 
-import ollama from "ollama";
+import { Ollama } from "ollama";
 import { extractStructuredData } from "@/lib/extraction";
 import { parseModelJson } from "@/lib/extraction/json";
 import { detectSchemaType } from "@/lib/extraction/schemas";
@@ -56,7 +56,7 @@ function smartData(partial: Partial<ExtractedSmartData> = {}): ExtractedSmartDat
 }
 
 beforeEach(() => {
-  chat = vi.spyOn(ollama, "chat") as never;
+  chat = vi.spyOn(Ollama.prototype, "chat") as never;
 });
 afterEach(() => vi.restoreAllMocks());
 

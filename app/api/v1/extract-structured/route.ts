@@ -2,20 +2,14 @@ import { NextResponse } from "next/server";
 import { apiRoute } from "@/lib/api/handler";
 import { ApiError, badRequest } from "@/lib/api/errors";
 import { optionalModel, optionalString, readJsonBody, requiredString } from "@/lib/api/validation";
+import { AI_HTTP_STATUS } from "@/lib/ai/errors";
 import { extractStructuredData, type ExtractionOutcome } from "@/lib/extraction";
 import { ScraperService } from "@/services/scraper.service";
 import { ProvenanceService } from "@/services/provenance.service";
 import { scrapeFailureError } from "@/services/ingest.service";
 import type { ScrapeResult } from "@/types/scraper";
 
-const FAILURE_STATUS: Record<string, number> = {
-  ai_unavailable: 503,
-  ai_model_missing: 503,
-  ai_timeout: 504,
-  ai_invalid_output: 502,
-  ai_error: 502,
-  no_content: 422,
-};
+const FAILURE_STATUS: Record<string, number> = { ...AI_HTTP_STATUS, no_content: 422 };
 
 function sourceOf(url: string | undefined, scrape: ScrapeResult | null) {
   return {
