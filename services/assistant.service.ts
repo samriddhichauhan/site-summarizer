@@ -149,7 +149,8 @@ export class AssistantService {
   }
 
   static async scopeOptions(): Promise<ChatScopeOptions> {
-    const [articles, collections, datasets] = await Promise.all([
+    const questions = { where: { role: "user" }, _count: true, _max: { createdAt: true } } as const;
+    const [articles, collections, datasets, aboutArticles, others] = await Promise.all([
       prisma.note.findMany({ select: { id: true, title: true }, orderBy: { createdAt: "desc" } }),
       prisma.collection.findMany({
         select: { id: true, name: true, _count: { select: { notes: true } } },
@@ -159,12 +160,31 @@ export class AssistantService {
         select: { id: true, name: true, rowCount: true },
         orderBy: { createdAt: "desc" },
       }),
+      prisma.chatMessage.groupBy({ by: ["noteId"], ...questions }),
+      prisma.assistantMessage.groupBy({ by: ["scope", "collectionId", "datasetId"], ...questions }),
     ]);
+    const titles = {
+      article: new Map(articles.map((a) => [a.id, a.title])),
+      collection: new Map(collections.map((c) => [c.id, c.name])),
+      dataset: new Map(datasets.map((d) => [d.id, d.name])),
+    };
+    const conversations = [
+      ...aboutArticles.map((m) => ({ ...m, type: "article" as const, id: m.noteId })),
+      ...others.map((m) => ({ ...m, type: m.scope as "library" | "collection" | "dataset", id: m.collectionId ?? m.datasetId ?? 0 })),
+    ]
+      .map(({ type, id, _count, _max }) => ({
+        scope: type === "library" ? { type } : { type, id },
+        title: type === "library" ? "All saved articles" : (titles[type].get(id) ?? "Deleted item"),
+        questions: _count,
+        lastAt: (_max.createdAt ?? new Date(0)).toISOString(),
+      }))
+      .sort((a, b) => b.lastAt.localeCompare(a.lastAt));
     return {
       articleCount: articles.length,
       articles,
       collections: collections.map((c) => ({ id: c.id, name: c.name, articleCount: c._count.notes })),
       datasets,
+      conversations,
     };
   }
 

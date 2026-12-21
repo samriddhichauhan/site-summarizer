@@ -57,6 +57,16 @@ export interface ChatScopeOptions {
   articles: { id: number; title: string }[];
   collections: { id: number; name: string; articleCount: number }[];
   datasets: { id: number; name: string; rowCount: number }[];
+  /** Conversations with at least one answer, newest first. */
+  conversations: { scope: ChatScope; title: string; questions: number; lastAt: string }[];
+}
+
+/** Text form of a scope: "library" or "<type>:<id>". */
+export const scopeKey = (scope: ChatScope) => (scope.type === "library" ? "library" : `${scope.type}:${scope.id}`);
+
+export function scopeFromKey(key: string): ChatScope {
+  const [type, id] = key.split(":");
+  return type === "library" ? { type } : { type: type as "collection" | "article" | "dataset", id: Number(id) };
 }
 
 export interface QuickPrompt {
