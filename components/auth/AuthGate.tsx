@@ -1,6 +1,8 @@
 "use client";
 
 import React, { createContext, useCallback, useContext, useEffect, useState } from "react";
+import { Button } from "@/components/ui/Button";
+import { Field, inputClass, Notice } from "@/components/ui/Field";
 
 interface AuthContextValue {
   signOut: () => Promise<void>;
@@ -97,47 +99,45 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
   }, []);
 
   if (status === "checking") {
-    return <div className="flex min-h-screen items-center justify-center text-xs text-white/40">Loading...</div>;
+    return (
+      <div role="status" className="ui flex min-h-screen items-center justify-center bg-canvas text-sm text-ink-muted">
+        Loading…
+      </div>
+    );
   }
 
   if (status === "signedOut") {
     return (
-      <div className="flex min-h-screen items-center justify-center p-4">
-        <form
-          onSubmit={signIn}
-          className="w-full max-w-sm space-y-4 rounded-3xl border border-white/10 bg-[#0f1117] p-6 shadow-xl"
-        >
+      <div className="ui flex min-h-screen items-center justify-center bg-canvas p-4">
+        <form onSubmit={signIn} className="w-full max-w-sm space-y-5 rounded-xl border border-line bg-surface p-6 shadow-card">
           <div>
-            <span className="text-[10px] font-bold uppercase tracking-wider text-indigo-400">DataForge AI</span>
-            <h1 className="mt-0.5 text-lg font-bold text-white">Sign in to the dashboard</h1>
+            <p className="text-[13px] font-medium text-accent-ink">DataForge AI</p>
+            <h1 className="mt-1 text-xl font-semibold tracking-tight text-ink">Sign in to the dashboard</h1>
           </div>
 
           {!configured && (
-            <p className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-300">
-              Sign-in is not configured on the server. Set DASHBOARD_PASSWORD and SESSION_SECRET in .env, then
-              restart the server.
-            </p>
+            <Notice tone="caution">
+              Sign-in is not configured on the server. Set DASHBOARD_PASSWORD and SESSION_SECRET in .env, then restart the server.
+            </Notice>
           )}
 
-          <input
-            type="password"
-            autoComplete="current-password"
-            autoFocus
-            placeholder="Dashboard password"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            className="h-11 w-full rounded-2xl border border-white/10 bg-black/40 px-4 text-sm text-white placeholder:text-white/30 outline-none focus:border-indigo-500"
-          />
+          <Field label="Password">
+            <input
+              type="password"
+              autoComplete="current-password"
+              autoFocus
+              value={password}
+              aria-invalid={Boolean(error)}
+              onChange={(e) => setPassword(e.target.value)}
+              className={inputClass}
+            />
+          </Field>
 
-          {error && <p className="text-xs text-red-400">{error}</p>}
+          {error && <Notice>{error}</Notice>}
 
-          <button
-            type="submit"
-            disabled={!password || submitting}
-            className="h-11 w-full rounded-2xl bg-indigo-600 text-xs font-bold text-white transition hover:bg-indigo-500 disabled:opacity-40"
-          >
-            {submitting ? "Signing in..." : "Sign in"}
-          </button>
+          <Button type="submit" variant="primary" size="lg" loading={submitting} disabled={!password} className="w-full">
+            {submitting ? "Signing in…" : "Sign in"}
+          </Button>
         </form>
       </div>
     );
