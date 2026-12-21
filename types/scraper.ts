@@ -62,7 +62,7 @@ export interface ExtractedSmartData {
   images: ExtractedImage[];
   links: ExtractedLink[];
   metadata: Record<string, string>;
-  jsonLd: any[];
+  jsonLd: Record<string, unknown>[];
   emails: string[];
   phoneNumbers: string[];
   socialLinks: ExtractedSocialLink[];

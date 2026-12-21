@@ -50,7 +50,7 @@ export interface WorkflowNode {
   id: string;
   type: "scrape" | "clean" | "extract" | "summarize" | "embed" | "export" | "webhook";
   title: string;
-  config: Record<string, any>;
+  config: Record<string, unknown>;
 }
 
 export interface WorkflowEdge {

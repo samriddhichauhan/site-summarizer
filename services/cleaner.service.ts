@@ -44,8 +44,8 @@ export class CleanerService {
     return cleaned;
   }
 
-  static cleanDatasetRows(rows: any[], options: DatasetCleaningOptions = {}): {
-    cleanedRows: any[];
+  static cleanDatasetRows(rows: unknown[], options: DatasetCleaningOptions = {}): {
+    cleanedRows: Record<string, unknown>[];
     report: DatasetQualityReport;
   } {
     if (!Array.isArray(rows) || rows.length === 0) {
@@ -68,14 +68,15 @@ export class CleanerService {
 
     // Deduplicate identical objects
     const rowStrings = new Set<string>();
-    let filteredRows: any[] = [];
+    const filteredRows: Record<string, unknown>[] = [];
 
-    rows.forEach((row) => {
-      if (!row || typeof row !== "object") {
+    rows.forEach((value) => {
+      if (!value || typeof value !== "object") {
         junkCount++;
         return;
       }
 
+      const row = value as Record<string, unknown>;
       // Check empty objects
       const keys = Object.keys(row);
       if (keys.length === 0) {
@@ -100,7 +101,7 @@ export class CleanerService {
       rowStrings.add(serialized);
 
       // Clean string values inside object
-      const cleanedRow: Record<string, any> = {};
+      const cleanedRow: Record<string, unknown> = {};
       keys.forEach((k) => {
         const val = row[k];
         if (typeof val === "string") {
@@ -151,7 +152,7 @@ export class CleanerService {
     };
   }
 
-  static async saveCleanedDataset(name: string, rows: any[], format: string = "json", qualityScore: number = 100) {
+  static async saveCleanedDataset(name: string, rows: unknown[], format: string = "json", qualityScore: number = 100) {
     return await prisma.datasetRecord.create({
       data: {
         name: name.trim(),

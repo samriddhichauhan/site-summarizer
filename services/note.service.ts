@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/prisma";
+import type { Prisma } from "@prisma/client";
 import { NoteCreateInput, NoteFilter, NoteUpdateInput } from "@/types/note";
 import { RetrievalService } from "@/services/retrieval.service";
 
@@ -114,7 +115,7 @@ export class NoteService {
   }
 
   static async getAllNotes(filter: NoteFilter = {}) {
-    const where: any = {};
+    const where: Prisma.NoteWhereInput = {};
 
     if (filter.collectionId) {
       where.collectionId = filter.collectionId;
@@ -149,7 +150,7 @@ export class NoteService {
       ];
     }
 
-    let orderBy: any = { createdAt: "desc" };
+    let orderBy: Prisma.NoteOrderByWithRelationInput = { createdAt: "desc" };
     if (filter.sortBy === "oldest") {
       orderBy = { createdAt: "asc" };
     } else if (filter.sortBy === "title") {
@@ -176,7 +177,7 @@ export class NoteService {
   }
 
   static async updateNote(id: number, data: NoteUpdateInput) {
-    const updatePayload: any = {};
+    const updatePayload: Prisma.NoteUncheckedUpdateInput = {};
 
     if (data.title !== undefined) updatePayload.title = data.title;
     if (data.summary !== undefined) updatePayload.summary = data.summary;

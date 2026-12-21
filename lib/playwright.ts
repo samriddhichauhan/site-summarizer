@@ -52,11 +52,11 @@ export async function scrapeUrlAdvanced(
   const target = (await assertPublicUrl(urlStr)).href;
 
   if (options.useDynamicBrowser) {
-    let browser: any = null;
+    let browser: import("playwright").Browser | null = null;
     try {
       // Dynamic import with string variable to avoid a compile-time module dependency
       const moduleName = "playwright";
-      const pw: any = await import(/* webpackIgnore: true */ moduleName);
+      const pw: typeof import("playwright") = await import(/* webpackIgnore: true */ moduleName);
       const { chromium } = pw;
 
       if (chromium) {

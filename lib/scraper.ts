@@ -281,7 +281,7 @@ function extractSmartData(
   $: cheerio.CheerioAPI,
   urlStr: string,
   domainName: string,
-  article: any
+  article: ReturnType<Readability["parse"]>
 ): ExtractedSmartData {
   const pageTitle = $("title").text().trim() || $("h1").first().text().trim() || article?.title || "Untitled";
   const pageDesc =
@@ -400,11 +400,11 @@ function extractSmartData(
   });
 
   // 6. JSON-LD Schemas
-  const jsonLd: any[] = [];
+  const jsonLd: Record<string, unknown>[] = [];
   $('script[type="application/ld+json"]').each((_, el) => {
     try {
       const parsed = JSON.parse($(el).html() || "");
-      jsonLd.push(parsed);
+      if (parsed && typeof parsed === "object") jsonLd.push(parsed);
     } catch {
       //
     }
@@ -437,8 +437,8 @@ function extractSmartData(
   const faqs: ExtractedFAQ[] = [];
   jsonLd.forEach((schema) => {
     if (schema["@type"] === "FAQPage" && Array.isArray(schema.mainEntity)) {
-      schema.mainEntity.forEach((item: any) => {
-        if (item.name && item.acceptedAnswer?.text) {
+      (schema.mainEntity as { name?: unknown; acceptedAnswer?: { text?: unknown } }[]).forEach((item) => {
+        if (typeof item?.name === "string" && typeof item.acceptedAnswer?.text === "string") {
           faqs.push({ question: item.name, answer: item.acceptedAnswer.text });
         }
       });
