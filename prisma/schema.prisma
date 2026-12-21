@@ -200,7 +200,9 @@ model MonitoredSite {
   frequencyHours Int            @default(24) // Check interval in hours
   lastCheckedAt  DateTime?
   lastHash       String?
-  status         String         @default("active") // active | paused | alert
+  status         String         @default("active") // active | alert (a change nobody has reviewed yet)
+  pausedAt       DateTime?      // Set while automatic checks are off
+  lastError      String?        // Why the latest check failed; null after a good one
   changesCount   Int            @default(0)
   createdAt      DateTime       @default(now())
   snapshots      SiteSnapshot[]
@@ -211,8 +213,12 @@ model SiteSnapshot {
   siteId       Int
   site         MonitoredSite @relation(fields: [siteId], references: [id], onDelete: Cascade)
   contentHash  String
-  rawText      String
+  rawText      String        // Page text, kept only for the latest good check
+  wordCount    Int           @default(0)
+  error        String?       // Set when the page could not be read
   diffSummary  String?
+  addedJson    String?       // JSON string[]: lines that appeared since the check before
+  removedJson  String?       // JSON string[]: lines that disappeared
   hasChanges   Boolean       @default(false)
   snapshotAt   DateTime      @default(now())
 }
@@ -234,6 +240,9 @@ model WorkflowExecution {
   pipelineId  Int
   pipeline    WorkflowPipeline @relation(fields: [pipelineId], references: [id], onDelete: Cascade)
   status      String           @default("running") // running | success | failed
+  targetUrl   String?
+  stepsJson   String?          // JSON WorkflowStepResult[]: state of every step
+  errorMessage String?
   logsJson    String?          // JSON logs
   outputData  String?          // JSON final result
   startedAt   DateTime         @default(now())
@@ -259,7 +268,9 @@ model IntegrationConfig {
   provider    String   // notion | webhook | slack | airtable | googlesheets | postgres | mongodb
   configJson  String   // JSON auth credentials / webhook URLs
   isEnabled   Boolean  @default(true)
-  lastSyncAt  DateTime?
+  lastSyncAt  DateTime? // Last successful delivery
+  lastError   String?   // Why the latest delivery failed; null after a good one
+  lastErrorAt DateTime?
   createdAt   DateTime @default(now())
   updatedAt   DateTime @default(now()) @updatedAt
 }
