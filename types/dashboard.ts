@@ -33,10 +33,16 @@ export interface DashboardStats {
   datasetRows: number;
   extractedRecords: number;
   extractionRuns: number;
+  crawls: number;
+  crawledPages: number;
+  activeCrawls: number;
   activeWorkflows: number;
   totalWorkflows: number;
   monitoredSites: number;
+  /** Sites with a change nobody has reviewed yet. */
   sitesChanged: number;
+  /** Sites whose latest check failed. */
+  sitesFailing: number;
   activityLast7Days: number;
 }
 
