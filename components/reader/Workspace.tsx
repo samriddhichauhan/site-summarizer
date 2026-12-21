@@ -1,411 +1,182 @@
 "use client";
 
 import React, { useState } from "react";
-import { Note } from "@/types/note";
-import { generatePDF, generateMarkdown, generateCSV, generateJSONL, downloadFile, parseJsonArray } from "@/lib/utils";
-import { useToast } from "../ui/Toast";
-import { ChatPanel } from "../chat/ChatPanel";
+import { ChatPanel } from "@/components/chat/ChatPanel";
+import { Badge } from "@/components/ui/Badge";
+import { Button, IconButton } from "@/components/ui/Button";
+import { Card, StateMessage } from "@/components/ui/Card";
+import { Notice } from "@/components/ui/Field";
+import { Markdown } from "@/components/ui/Markdown";
+import { Menu, MenuItem } from "@/components/ui/Menu";
+import { Segmented } from "@/components/ui/Page";
+import { useToast } from "@/components/ui/Toast";
+import { exportFileName } from "@/lib/dataset/export";
+import { useCopy } from "@/lib/hooks/useCopy";
+import { downloadFile, generateCSV, generateJSONL, generateMarkdown, generatePDF, parseJsonArray } from "@/lib/utils";
+import type { Note } from "@/types/note";
+import type { ExtractedSmartData } from "@/types/scraper";
+import { SmartData } from "./SmartData";
+
+type Tab = "summary" | "content" | "data" | "chat";
+
+const TABS: { value: Tab; label: string }[] = [
+  { value: "summary", label: "Summary" },
+  { value: "content", label: "Full text" },
+  { value: "data", label: "Extracted data" },
+  { value: "chat", label: "Ask AI" },
+];
+
+function parseSmartData(json: string | null | undefined): Partial<ExtractedSmartData> | null {
+  if (!json) return null;
+  try {
+    const value = JSON.parse(json);
+    return value && typeof value === "object" ? value : null;
+  } catch {
+    return null;
+  }
+}
 
 interface WorkspaceProps {
   note: Note | null;
-  loading: boolean;
   selectedModel: string;
   onOpenReaderMode: () => void;
   onEditNote: () => void;
 }
 
-export function Workspace({
-  note,
-  loading,
-  selectedModel,
-  onOpenReaderMode,
-  onEditNote,
-}: WorkspaceProps) {
-  const [viewMode, setViewMode] = useState<"summary" | "content" | "chat" | "smartData">("summary");
+/** One article: summary, text, extracted data and questions. */
+export function Workspace({ note, selectedModel, onOpenReaderMode, onEditNote }: WorkspaceProps) {
+  const [tab, setTab] = useState<Tab>("summary");
   const { toast } = useToast();
-
-  if (loading) {
-    return (
-      <div className="rounded-3xl border border-white/10 bg-[#0f1117] p-8 shadow-2xl min-h-[500px] flex flex-col justify-between">
-        <div className="space-y-4">
-          <div className="h-4 w-32 rounded-full bg-white/10 animate-pulse" />
-          <div className="h-8 w-3/4 rounded-2xl bg-white/10 animate-pulse" />
-          <div className="h-4 w-full rounded-xl bg-white/5 animate-pulse" />
-          <div className="h-4 w-5/6 rounded-xl bg-white/5 animate-pulse" />
-          <div className="h-4 w-4/6 rounded-xl bg-white/5 animate-pulse" />
-        </div>
-        <div className="rounded-2xl border border-dashed border-white/10 bg-white/[0.02] p-6 text-center text-white/40">
-          Extracting DOM schema, headings, tables, metadata, and AI structured summary...
-        </div>
-      </div>
-    );
-  }
+  const copy = useCopy();
 
   if (!note) {
     return (
-      <div className="rounded-3xl border border-white/10 bg-[#0f1117] p-8 shadow-2xl min-h-[500px] flex flex-col items-center justify-center text-center">
-        <div className="flex h-16 w-16 items-center justify-center rounded-3xl border border-white/10 bg-white/5 text-[11px] font-bold text-white/40 uppercase mb-4">
-          Data
-        </div>
-        <h3 className="text-xl font-bold text-white tracking-tight">Smart Data Extraction Workspace</h3>
-        <p className="mt-2 max-w-md text-sm text-white/50 leading-relaxed">
-          Scrape any website URL to extract title, headings, tables, images, links, metadata, contact details, social profiles, and LLM text.
-        </p>
-      </div>
+      <Card>
+        <StateMessage icon="article" title="No article selected">
+          Choose an article from the list to read its summary, text and extracted data.
+        </StateMessage>
+      </Card>
     );
   }
 
   const takeaways = parseJsonArray(note.takeaways);
   const keywords = parseJsonArray(note.keywords);
+  const smartData = parseSmartData(note.extractedData);
+  const base = exportFileName(note.title, "csv").replace(/\.csv$/, "");
 
-  let parsedSmartData: any = null;
-  if (note.extractedData) {
+  const exports: { title: string; hint: string; run: (n: Note) => void }[] = [
+    { title: "PDF", hint: "Summary, for reading and printing", run: generatePDF },
+    { title: "Markdown", hint: "Summary and takeaways", run: (n) => downloadFile(`${base}.md`, generateMarkdown(n), "text/markdown") },
+    { title: "JSON", hint: "Everything extracted from the page", run: (n) => downloadFile(`${base}.json`, JSON.stringify(smartData ?? n, null, 2), "application/json") },
+    { title: "CSV", hint: "One row with the article details", run: (n) => downloadFile(`${base}.csv`, generateCSV([n]), "text/csv") },
+    { title: "JSON Lines", hint: "Prompt and completion, for AI training", run: (n) => downloadFile(`${base}.jsonl`, generateJSONL([n]), "application/jsonl") },
+  ];
+
+  async function share(n: Note) {
+    if (!navigator.share) return copy(n.url, "Article address");
     try {
-      parsedSmartData = JSON.parse(note.extractedData);
+      await navigator.share({ title: n.title, text: n.tldr || undefined, url: n.url });
     } catch {
-      parsedSmartData = null;
-    }
-  }
-
-  function handleCopySummary() {
-    try {
-      navigator.clipboard.writeText(note?.summary || note?.tldr || "");
-      toast("Summary copied to clipboard!", "success");
-    } catch {
-      toast("Failed to copy summary.", "error");
-    }
-  }
-
-  function handleCopySmartData() {
-    try {
-      navigator.clipboard.writeText(JSON.stringify(parsedSmartData || note, null, 2));
-      toast("Smart Data JSON copied to clipboard!", "success");
-    } catch {
-      toast("Failed to copy JSON.", "error");
-    }
-  }
-
-  function handleExportPDF() {
-    try {
-      generatePDF(note!);
-      toast("PDF downloaded successfully!", "success");
-    } catch {
-      toast("PDF export failed.", "error");
-    }
-  }
-
-  function handleDownloadMarkdown() {
-    try {
-      const md = generateMarkdown(note!);
-      const safeTitle = (note!.title || "summary")
-        .replace(/[<>:"/\\|?*]/g, "")
-        .replace(/\s+/g, "-");
-      downloadFile(`${safeTitle}.md`, md, "text/markdown");
-      toast("Markdown downloaded!", "success");
-    } catch {
-      toast("Markdown download failed.", "error");
-    }
-  }
-
-  function handleExportJSON() {
-    try {
-      const jsonStr = JSON.stringify(parsedSmartData || note, null, 2);
-      const safeTitle = (note!.title || "smart-data")
-        .replace(/[<>:"/\\|?*]/g, "")
-        .replace(/\s+/g, "-");
-      downloadFile(`${safeTitle}.json`, jsonStr, "application/json");
-      toast("Structured JSON exported!", "success");
-    } catch {
-      toast("JSON export failed.", "error");
-    }
-  }
-
-  function handleExportCSV() {
-    try {
-      const csvStr = generateCSV([note!]);
-      const safeTitle = (note!.title || "data").replace(/[<>:"/\\|?*]/g, "").replace(/\s+/g, "-");
-      downloadFile(`${safeTitle}.csv`, csvStr, "text/csv");
-      toast("CSV Dataset exported!", "success");
-    } catch {
-      toast("CSV export failed.", "error");
-    }
-  }
-
-  function handleExportJSONL() {
-    try {
-      const jsonlStr = generateJSONL([note!]);
-      const safeTitle = (note!.title || "finetune").replace(/[<>:"/\\|?*]/g, "").replace(/\s+/g, "-");
-      downloadFile(`${safeTitle}.jsonl`, jsonlStr, "application/jsonl");
-      toast("LLM Fine-tuning JSONL dataset exported!", "success");
-    } catch {
-      toast("JSONL export failed.", "error");
-    }
-  }
-
-  async function handleShare() {
-    if (navigator.share) {
-      try {
-        await navigator.share({
-          title: note!.title,
-          text: note!.tldr || note!.summary.slice(0, 100),
-          url: note!.url,
-        });
-      } catch {
-        // User cancelled
-      }
-    } else {
-      navigator.clipboard.writeText(note!.url);
-      toast("Article URL copied to clipboard!", "info");
+      // The person closed the share dialog.
     }
   }
 
   return (
-    <div className="rounded-3xl border border-white/10 bg-[#0f1117] p-6 md:p-8 shadow-2xl flex flex-col justify-between min-h-[550px]">
-      <div>
-        {/* Article Header & Title */}
-        <div className="mb-6 border-b border-white/10 pb-6">
-          <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="rounded-lg bg-indigo-500/10 border border-indigo-500/20 px-2.5 py-1 text-xs font-semibold text-indigo-400">
-                {note.domainName || "Web"}
-              </span>
-              <span className="text-xs text-white/40">
-                {note.readingTime} min read ({note.wordCount} words)
-              </span>
-              {note.difficulty && (
-                <span className="text-xs font-medium text-amber-400">
-                  • {note.difficulty}
-                </span>
-              )}
-            </div>
+    <Card>
+      <div className="border-b border-line p-5 sm:p-6">
+        <div className="flex items-start justify-between gap-3">
+          <h2 className="min-w-0 break-words text-xl font-semibold leading-snug tracking-tight text-ink">{note.title}</h2>
+          <IconButton icon="edit" label="Edit article" onClick={onEditNote} className="-mr-2 -mt-1" />
+        </div>
+        <p className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] text-ink-faint">
+          <a href={note.url} target="_blank" rel="noopener noreferrer" className="font-medium text-accent-ink hover:underline">
+            {note.domainName || "Original page"}
+          </a>
+          <span>
+            {note.wordCount.toLocaleString("en")} words · {note.readingTime} min read
+          </span>
+          {note.difficulty && <Badge>{note.difficulty}</Badge>}
+        </p>
+        <div className="mt-4 flex flex-wrap gap-2">
+          <Button icon="book" onClick={onOpenReaderMode}>
+            Reader mode
+          </Button>
+          <Button icon="copy" onClick={() => copy(note.summary || note.tldr || "", "Summary")}>
+            Copy summary
+          </Button>
+          <Menu label="Export" icon="download" align="left">
+            {exports.map((x) => (
+              <MenuItem
+                key={x.title}
+                title={x.title}
+                hint={x.hint}
+                onClick={() => {
+                  try {
+                    x.run(note);
+                  } catch {
+                    toast(`The ${x.title} file could not be created.`, "error");
+                  }
+                }}
+              />
+            ))}
+          </Menu>
+          <IconButton icon="share" label="Share" onClick={() => share(note)} />
+        </div>
+      </div>
 
-            <button
-              onClick={onOpenReaderMode}
-              className="flex items-center gap-1.5 rounded-xl border border-white/10 bg-white/5 px-3 py-1 text-xs font-medium text-white hover:bg-white/10 transition"
-            >
-              Distraction-Free Reader Mode
-            </button>
-          </div>
+      <div className="space-y-5 p-5 sm:p-6">
+        <Segmented label="Show" options={TABS} value={tab} onChange={setTab} />
 
-          <h2 className="text-2xl font-bold tracking-tight text-white leading-tight">
-            {note.title}
-          </h2>
-
-          <div className="mt-2 flex items-center justify-between">
-            {note.url && (
-              <a
-                href={note.url}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="text-xs text-indigo-400 hover:text-indigo-300 transition"
-              >
-                Open Original Page -&gt;
-              </a>
+        {tab === "summary" && (
+          <div className="space-y-5 text-sm leading-relaxed text-ink">
+            {note.summaryMethod === "extractive" && (
+              <Notice tone="neutral">
+                This summary is made of sentences from the page, because the AI model was not available when it was saved.
+              </Notice>
             )}
-
-            <button
-              onClick={onEditNote}
-              className="text-xs text-white/50 hover:text-white transition"
-            >
-              Edit Note
-            </button>
-          </div>
-        </div>
-
-        {/* View Switcher Tabs & Actions Toolbar */}
-        <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              onClick={() => setViewMode("summary")}
-              className={`rounded-xl px-3.5 py-2 text-xs font-semibold transition ${
-                viewMode === "summary"
-                  ? "bg-white text-black shadow-lg"
-                  : "border border-white/10 text-white/70 hover:bg-white/5"
-              }`}
-            >
-              Structured Summary
-            </button>
-            <button
-              onClick={() => setViewMode("smartData")}
-              className={`rounded-xl px-3.5 py-2 text-xs font-semibold transition ${
-                viewMode === "smartData"
-                  ? "bg-indigo-600 text-white shadow-lg shadow-indigo-600/30"
-                  : "border border-white/10 text-white/70 hover:bg-white/5"
-              }`}
-            >
-              Smart Data Schema
-            </button>
-            <button
-              onClick={() => setViewMode("content")}
-              className={`rounded-xl px-3.5 py-2 text-xs font-semibold transition ${
-                viewMode === "content"
-                  ? "bg-white text-black shadow-lg"
-                  : "border border-white/10 text-white/70 hover:bg-white/5"
-              }`}
-            >
-              Clean Text
-            </button>
-            <button
-              onClick={() => setViewMode("chat")}
-              className={`rounded-xl px-3.5 py-2 text-xs font-semibold transition ${
-                viewMode === "chat"
-                  ? "bg-indigo-600 text-white shadow-lg shadow-indigo-600/30"
-                  : "border border-white/10 text-white/70 hover:bg-white/5"
-              }`}
-            >
-              AI Chat
-            </button>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-1.5">
-            <button
-              onClick={handleCopySummary}
-              className="rounded-xl border border-white/10 bg-white/[0.03] px-3 py-1.5 text-xs font-medium text-white hover:bg-white/10 transition"
-              title="Copy Summary text"
-            >
-              Copy
-            </button>
-            <button
-              onClick={handleExportPDF}
-              className="rounded-xl border border-white/10 bg-white/[0.03] px-3 py-1.5 text-xs font-medium text-white hover:bg-white/10 transition"
-            >
-              PDF
-            </button>
-            <button
-              onClick={handleDownloadMarkdown}
-              className="rounded-xl border border-white/10 bg-white/[0.03] px-3 py-1.5 text-xs font-medium text-white hover:bg-white/10 transition"
-            >
-              .MD
-            </button>
-            <button
-              onClick={handleExportJSON}
-              className="rounded-xl border border-white/10 bg-white/[0.03] px-3 py-1.5 text-xs font-medium text-white hover:bg-white/10 transition"
-            >
-              .JSON
-            </button>
-            <button
-              onClick={handleExportCSV}
-              className="rounded-xl border border-white/10 bg-white/[0.03] px-3 py-1.5 text-xs font-medium text-white hover:bg-white/10 transition"
-            >
-              .CSV
-            </button>
-            <button
-              onClick={handleExportJSONL}
-              className="rounded-xl border border-indigo-500/30 bg-indigo-950/40 px-3 py-1.5 text-xs font-semibold text-indigo-300 hover:bg-indigo-900/50 transition"
-            >
-              .JSONL
-            </button>
-            <button
-              onClick={handleShare}
-              className="rounded-xl border border-white/10 bg-white/[0.03] px-3 py-1.5 text-xs font-medium text-white hover:bg-white/10 transition"
-            >
-              Share
-            </button>
-          </div>
-        </div>
-
-        {/* Content Body View */}
-        {viewMode === "chat" ? (
-          <ChatPanel key={note.id} note={note} selectedModel={selectedModel} />
-        ) : viewMode === "smartData" ? (
-          <div className="rounded-2xl border border-white/10 bg-black/50 p-5 space-y-4">
-            <div className="flex items-center justify-between border-b border-white/10 pb-3">
-              <div>
-                <h4 className="text-xs font-bold uppercase tracking-wider text-indigo-400">
-                  Extracted Smart Data Schema
-                </h4>
-                <p className="text-[11px] text-white/50">
-                  Headings, tables, images, links, metadata, contact info, code blocks, and FAQs.
-                </p>
+            {note.tldr && (
+              <div className="rounded-lg bg-accent-soft p-4">
+                <p className="text-xs font-medium text-accent-ink">In short</p>
+                <p className="mt-1">{note.tldr}</p>
               </div>
-
-              <button
-                onClick={handleCopySmartData}
-                className="rounded-xl border border-white/10 bg-white/5 px-3 py-1.5 text-xs text-white hover:bg-white/10 transition"
-              >
-                Copy Raw JSON
-              </button>
-            </div>
-
-            <pre className="whitespace-pre-wrap font-mono text-[11px] leading-relaxed text-emerald-400/90 max-h-[450px] overflow-y-auto pr-2 bg-black/40 p-4 rounded-xl border border-white/5">
-              {JSON.stringify(
-                parsedSmartData || {
-                  title: note.title,
-                  url: note.url,
-                  domain: note.domainName,
-                  wordCount: note.wordCount,
-                  readingTime: note.readingTime,
-                  tldr: note.tldr,
-                  summary: note.summary,
-                  takeaways: takeaways,
-                  keywords: keywords,
-                },
-                null,
-                2
-              )}
-            </pre>
-          </div>
-        ) : (
-          <div className="rounded-2xl border border-white/10 bg-black/30 p-6 min-h-[300px]">
-            {viewMode === "summary" ? (
-              <div className="space-y-6">
-                {/* TLDR Box */}
-                {note.tldr && (
-                  <div className="rounded-2xl border border-indigo-500/30 bg-indigo-950/30 p-4">
-                    <span className="text-[10px] uppercase font-bold tracking-wider text-indigo-400">
-                      TL;DR
-                    </span>
-                    <p className="mt-1 text-sm font-medium text-indigo-100 leading-relaxed">
-                      {note.tldr}
-                    </p>
-                  </div>
-                )}
-
-                {/* Summary Markdown Text */}
-                <div className="whitespace-pre-wrap text-sm leading-relaxed text-slate-200 font-sans">
-                  {note.summary}
-                </div>
-
-                {/* Takeaways Section */}
-                {takeaways.length > 0 && (
-                  <div className="border-t border-white/10 pt-4">
-                    <h4 className="text-xs uppercase font-bold text-white/50 tracking-wider mb-2">
-                      Actionable Takeaways
-                    </h4>
-                    <ul className="space-y-1.5 text-xs text-white/80">
-                      {takeaways.map((t, idx) => (
-                        <li key={idx} className="flex items-start gap-2">
-                          <span className="text-indigo-400 font-bold">•</span>
-                          <span>{t}</span>
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                )}
-
-                {/* Keywords Tag Pills */}
-                {keywords.length > 0 && (
-                  <div className="flex flex-wrap items-center gap-1.5 border-t border-white/10 pt-4">
-                    <span className="text-xs text-white/40 font-medium mr-1">Tags:</span>
-                    {keywords.map((k, idx) => (
-                      <span
-                        key={idx}
-                        className="rounded-lg bg-white/5 border border-white/10 px-2.5 py-0.5 text-xs text-white/70"
-                      >
-                        #{k}
-                      </span>
-                    ))}
-                  </div>
-                )}
-              </div>
+            )}
+            {note.summary ? (
+              <Markdown text={note.summary} />
             ) : (
-              <div className="whitespace-pre-wrap text-sm leading-relaxed text-slate-300 font-sans max-h-[500px] overflow-y-auto pr-2">
-                {note.content}
+              <p className="text-ink-muted">This article has no summary. Read the full text instead.</p>
+            )}
+            {takeaways.length > 0 && (
+              <div className="border-t border-line pt-4">
+                <h3 className="font-semibold">Takeaways</h3>
+                <ul className="mt-2 list-disc space-y-1 pl-5">
+                  {takeaways.map((t, i) => (
+                    <li key={i}>{t}</li>
+                  ))}
+                </ul>
               </div>
+            )}
+            {keywords.length > 0 && (
+              <ul className="flex flex-wrap gap-1.5 border-t border-line pt-4" aria-label="Keywords">
+                {keywords.map((k, i) => (
+                  <li key={i} className="rounded-md bg-subtle px-2 py-0.5 text-xs text-ink-muted">
+                    {k}
+                  </li>
+                ))}
+              </ul>
             )}
           </div>
         )}
+        {tab === "content" && <div className="whitespace-pre-wrap break-words text-sm leading-relaxed text-ink">{note.content}</div>}
+        {tab === "data" &&
+          (smartData ? (
+            <SmartData data={smartData} />
+          ) : (
+            <StateMessage icon="layers" title="No extracted data">
+              Nothing besides the text was stored for this article.
+            </StateMessage>
+          ))}
+        {tab === "chat" && <ChatPanel key={note.id} note={note} selectedModel={selectedModel} />}
       </div>
-    </div>
+    </Card>
   );
 }

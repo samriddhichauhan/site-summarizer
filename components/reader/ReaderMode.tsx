@@ -1,99 +1,65 @@
 "use client";
 
-import React, { useState } from "react";
-import { Note } from "@/types/note";
+import React, { useEffect, useRef, useState } from "react";
+import { Button } from "@/components/ui/Button";
+import type { Note } from "@/types/note";
 
-interface ReaderModeProps {
-  note: Note;
-  onClose: () => void;
-}
+/** The article text alone, over the whole window. */
+export function ReaderMode({ note, onClose }: { note: Note; onClose: () => void }) {
+  const [fontSize, setFontSize] = useState(18);
+  const dialog = useRef<HTMLDialogElement>(null);
 
-export function ReaderMode({ note, onClose }: ReaderModeProps) {
-  const [fontSize, setFontSize] = useState<number>(18);
+  useEffect(() => {
+    const el = dialog.current;
+    el?.showModal();
+    document.body.style.overflow = "hidden";
+    return () => {
+      el?.close();
+      document.body.style.overflow = "";
+    };
+  }, []);
 
   return (
-    <div className="fixed inset-0 z-50 overflow-y-auto bg-[#0a0c10] text-slate-100 p-6 md:p-12 animate-in fade-in duration-200">
-      {/* Top Floating Control Bar */}
-      <div className="sticky top-0 z-10 mx-auto max-w-3xl flex items-center justify-between rounded-2xl border border-white/10 bg-slate-900/90 p-3 shadow-2xl backdrop-blur-xl mb-8">
-        <div className="flex items-center gap-3">
-          <button
-            onClick={onClose}
-            className="flex items-center gap-1.5 rounded-xl border border-white/10 bg-white/5 px-3 py-1.5 text-xs text-white/80 hover:bg-white/10 hover:text-white transition"
-          >
-            Exit Reader Mode
-          </button>
-          <span className="text-xs text-white/40 hidden sm:inline">|</span>
-          <span className="text-xs text-white/60 truncate max-w-xs font-medium hidden sm:inline">
-            {note.title}
-          </span>
-        </div>
-
-        <div className="flex items-center gap-2 text-xs font-medium">
-          <span className="text-white/40">Font:</span>
-          <button
-            onClick={() => setFontSize((prev) => Math.max(14, prev - 2))}
-            className="h-8 w-8 rounded-lg border border-white/10 bg-white/5 hover:bg-white/10 flex items-center justify-center"
-          >
-            A-
-          </button>
-          <button
-            onClick={() => setFontSize((prev) => Math.min(26, prev + 2))}
-            className="h-8 w-8 rounded-lg border border-white/10 bg-white/5 hover:bg-white/10 flex items-center justify-center"
-          >
-            A+
-          </button>
+    <dialog
+      ref={dialog}
+      aria-label={`Reader: ${note.title}`}
+      onCancel={(e) => {
+        e.preventDefault();
+        onClose();
+      }}
+      className="ui m-0 h-dvh max-h-none w-full max-w-none overflow-y-auto bg-canvas text-ink"
+    >
+      <div className="sticky top-0 z-10 border-b border-line bg-canvas">
+        <div className="mx-auto flex max-w-3xl items-center justify-between gap-3 px-4 py-2.5">
+          <Button icon="chevronLeft" onClick={onClose}>
+            Exit reader
+          </Button>
+          <div className="flex gap-2" role="group" aria-label="Text size">
+            <Button aria-label="Smaller text" disabled={fontSize <= 14} onClick={() => setFontSize(fontSize - 2)}>
+              A−
+            </Button>
+            <Button aria-label="Larger text" disabled={fontSize >= 26} onClick={() => setFontSize(fontSize + 2)}>
+              A+
+            </Button>
+          </div>
         </div>
       </div>
-
-      {/* Reader Content Body */}
-      <article className="mx-auto max-w-3xl space-y-6">
-        <div className="border-b border-white/10 pb-6">
-          <div className="flex items-center gap-2 mb-3">
-            <span className="rounded-md bg-indigo-500/10 border border-indigo-500/20 px-2.5 py-0.5 text-xs font-medium text-indigo-400">
-              {note.domainName || "Web Article"}
-            </span>
-            <span className="text-xs text-white/40">• {note.readingTime} min read</span>
-            <span className="text-xs text-white/40">• {note.wordCount} words</span>
-          </div>
-
-          <h1 className="text-3xl md:text-4xl font-bold tracking-tight text-white leading-tight">
-            {note.title}
-          </h1>
-
-          {note.author && (
-            <p className="mt-3 text-sm text-white/50">By {note.author}</p>
-          )}
-
-          {note.url && (
-            <a
-              href={note.url}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="mt-3 inline-flex items-center gap-1.5 text-xs text-indigo-400 hover:text-indigo-300 transition"
-            >
-              Visit Original Source -&gt;
-            </a>
-          )}
-        </div>
-
-        {/* TLDR highlight box */}
-        {note.tldr && (
-          <div className="rounded-2xl border border-indigo-500/30 bg-indigo-950/20 p-5 text-indigo-200">
-            <h4 className="text-xs uppercase font-bold tracking-wider text-indigo-400 mb-1">
-              TL;DR
-            </h4>
-            <p className="text-sm leading-relaxed">{note.tldr}</p>
-          </div>
-        )}
-
-        {/* Article Full Content */}
-        <div
-          className="whitespace-pre-wrap leading-relaxed text-slate-300/90 tracking-normal font-sans"
-          style={{ fontSize: `${fontSize}px`, lineHeight: "1.8" }}
-        >
+      <article className="mx-auto max-w-3xl space-y-6 px-4 py-10">
+        <header className="border-b border-line pb-6">
+          <h1 className="break-words text-3xl font-semibold leading-tight tracking-tight sm:text-4xl">{note.title}</h1>
+          <p className="mt-3 text-sm text-ink-muted">
+            {note.author && `${note.author} · `}
+            <a href={note.url} target="_blank" rel="noopener noreferrer" className="text-accent-ink hover:underline">
+              {note.domainName || "Original page"}
+            </a>{" "}
+            · {note.readingTime} min read
+          </p>
+        </header>
+        {note.tldr && <p className="rounded-lg bg-accent-soft p-4 leading-relaxed">{note.tldr}</p>}
+        <div className="whitespace-pre-wrap break-words" style={{ fontSize, lineHeight: 1.75 }}>
           {note.content}
         </div>
       </article>
-    </div>
+    </dialog>
   );
 }

@@ -1,7 +1,9 @@
 "use client";
 
 import React from "react";
-import { Collection } from "@/types/collection";
+import { inputClass } from "@/components/ui/Field";
+import { Icon } from "@/components/ui/Icon";
+import type { Collection } from "@/types/collection";
 
 interface FilterBarProps {
   searchTerm: string;
@@ -30,107 +32,54 @@ export function FilterBar({
   sortBy,
   onSortChange,
 }: FilterBarProps) {
+  const select = "h-9 min-w-0 flex-1 rounded-lg border border-line-strong bg-canvas px-2 text-[13px] text-ink";
+  const check = "flex cursor-pointer items-center gap-2 text-[13px] text-ink-muted";
   return (
-    <div className="mb-4 space-y-3">
-      {/* Search Input Container */}
-      <div className="relative flex items-center">
+    <div className="space-y-2.5 border-b border-line p-3">
+      <div className="relative">
+        <Icon name="search" className="pointer-events-none absolute left-3 top-3 h-4 w-4 text-ink-faint" />
         <input
-          type="text"
-          placeholder={
-            isSemantic
-              ? "Semantic AI Search (e.g. 'AI' matches 'Machine Learning', 'LLMs')..."
-              : "Search articles by title, content, or tag..."
-          }
+          type="search"
+          aria-label="Search articles"
+          placeholder="Search title, text or tag"
           value={searchTerm}
+          maxLength={500}
           onChange={(e) => onSearchChange(e.target.value)}
-          className={`h-11 w-full rounded-2xl border bg-black/40 px-4 text-xs text-white placeholder:text-white/30 outline-none transition ${
-            isSemantic
-              ? "border-indigo-500/60 focus:border-indigo-400 focus:bg-black/60 shadow-lg shadow-indigo-500/10"
-              : "border-white/10 focus:border-indigo-500/50 focus:bg-black/60"
-          }`}
+          className={`${inputClass} pl-9!`}
         />
-        {searchTerm && (
-          <button
-            onClick={() => onSearchChange("")}
-            className="absolute right-3 text-xs text-white/40 hover:text-white"
-          >
-            Clear
-          </button>
-        )}
       </div>
-
-      {/* Filter Controls Row */}
-      <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-        <div className="flex flex-wrap items-center gap-2">
-          {/* Semantic Search Toggle Button */}
-          <button
-            onClick={onToggleSemantic}
-            className={`flex items-center gap-1.5 rounded-xl border px-3 py-1.5 font-medium transition ${
-              isSemantic
-                ? "border-indigo-500/50 bg-indigo-500/20 text-indigo-300 shadow-md shadow-indigo-500/20"
-                : "border-white/10 bg-white/[0.02] text-white/60 hover:bg-white/5 hover:text-white"
-            }`}
-            title="Semantic vector search finds conceptually related articles (e.g. 'AI' finds 'LLMs' & 'Neural Networks')"
-          >
-            <span className={`h-2 w-2 rounded-full ${isSemantic ? "bg-indigo-400 animate-pulse" : "bg-white/30"}`} />
-            Semantic Vector Search
-          </button>
-
-          {/* Favorites Filter Toggle */}
-          <button
-            onClick={onToggleFavorites}
-            className={`rounded-xl border px-3 py-1.5 font-medium transition ${
-              onlyFavorites
-                ? "border-amber-500/50 bg-amber-500/10 text-amber-300"
-                : "border-white/10 bg-white/[0.02] text-white/60 hover:bg-white/5 hover:text-white"
-            }`}
-          >
-            Favorites Only
-          </button>
-
-          {/* Collection Select */}
-          {collections.length > 0 && (
-            <select
-              value={selectedCollectionId || ""}
-              onChange={(e) =>
-                onCollectionChange(e.target.value ? Number(e.target.value) : null)
-              }
-              className="h-8 rounded-xl border border-white/10 bg-black/40 px-3 text-xs text-white/80 outline-none cursor-pointer"
-            >
-              <option value="" className="bg-slate-900">
-                All Folders
-              </option>
-              {collections.map((c) => (
-                <option key={c.id} value={c.id} className="bg-slate-900">
-                  {c.name}
-                </option>
-              ))}
-            </select>
-          )}
-        </div>
-
-        {/* Sort selector */}
-        <div className="flex items-center gap-2">
-          <span className="text-white/40">Sort:</span>
+      <div className="flex gap-2">
+        {collections.length > 0 && (
           <select
-            value={sortBy}
-            onChange={(e) => onSortChange(e.target.value)}
-            className="h-8 rounded-xl border border-white/10 bg-black/40 px-2.5 text-xs text-white/80 outline-none cursor-pointer"
+            aria-label="Folder"
+            value={selectedCollectionId ?? ""}
+            onChange={(e) => onCollectionChange(e.target.value ? Number(e.target.value) : null)}
+            className={select}
           >
-            <option value="newest" className="bg-slate-900">
-              Newest First
-            </option>
-            <option value="oldest" className="bg-slate-900">
-              Oldest First
-            </option>
-            <option value="title" className="bg-slate-900">
-              Title (A-Z)
-            </option>
-            <option value="readingTime" className="bg-slate-900">
-              Reading Time
-            </option>
+            <option value="">All folders</option>
+            {collections.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.name}
+              </option>
+            ))}
           </select>
-        </div>
+        )}
+        <select aria-label="Sort by" value={sortBy} onChange={(e) => onSortChange(e.target.value)} className={select}>
+          <option value="newest">Newest first</option>
+          <option value="oldest">Oldest first</option>
+          <option value="title">Title A to Z</option>
+          <option value="readingTime">Reading time</option>
+        </select>
+      </div>
+      <div className="flex flex-wrap gap-x-5 gap-y-2">
+        <label className={check}>
+          <input type="checkbox" checked={onlyFavorites} onChange={onToggleFavorites} className="h-4 w-4 accent-accent" />
+          Favorites only
+        </label>
+        <label className={check} title="Also finds articles that use other words for the same topic">
+          <input type="checkbox" checked={isSemantic} onChange={onToggleSemantic} className="h-4 w-4 accent-accent" />
+          Search by meaning
+        </label>
       </div>
     </div>
   );
