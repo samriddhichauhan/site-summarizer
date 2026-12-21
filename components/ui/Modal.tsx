@@ -1,64 +1,68 @@
 "use client";
 
-import React, { useEffect } from "react";
+import React, { useEffect, useId, useRef } from "react";
+import { IconButton } from "./Button";
+
+const WIDTHS = { sm: "max-w-sm", md: "max-w-lg", lg: "max-w-2xl", xl: "max-w-5xl" };
 
 interface ModalProps {
   isOpen: boolean;
   onClose: () => void;
-  title?: string;
+  title: string;
+  description?: string;
   children: React.ReactNode;
-  maxWidth?: "sm" | "md" | "lg" | "xl";
+  /** Buttons that stay visible below the scrolling content. */
+  footer?: React.ReactNode;
+  maxWidth?: keyof typeof WIDTHS;
 }
 
-export function Modal({ isOpen, onClose, title, children, maxWidth = "md" }: ModalProps) {
+/** A native modal dialog: the browser keeps focus inside and returns it on close. */
+export function Modal({ isOpen, ...rest }: ModalProps) {
+  return isOpen ? <OpenModal {...rest} /> : null;
+}
+
+function OpenModal({ onClose, title, description, children, footer, maxWidth = "md" }: Omit<ModalProps, "isOpen">) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const id = useId();
+
   useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-    };
-    if (isOpen) {
-      document.body.style.overflow = "hidden";
-      window.addEventListener("keydown", handleKeyDown);
-    }
+    const el = dialog.current;
+    const before = document.activeElement as HTMLElement | null;
+    el?.showModal();
+    document.body.style.overflow = "hidden";
     return () => {
-      document.body.style.overflow = "auto";
-      window.removeEventListener("keydown", handleKeyDown);
+      el?.close();
+      document.body.style.overflow = "";
+      before?.focus();
     };
-  }, [isOpen, onClose]);
-
-  if (!isOpen) return null;
-
-  const widthClass =
-    maxWidth === "sm"
-      ? "max-w-sm"
-      : maxWidth === "lg"
-      ? "max-w-2xl"
-      : maxWidth === "xl"
-      ? "max-w-4xl"
-      : "max-w-md";
+  }, []);
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-      <div
-        className="fixed inset-0 bg-black/75 backdrop-blur-md transition-opacity"
-        onClick={onClose}
-      />
-
-      <div
-        className={`relative w-full ${widthClass} rounded-3xl border border-white/10 bg-[#0f1117] p-6 shadow-2xl transition-all animate-in zoom-in-95`}
-      >
-        {title && (
-          <div className="mb-4 flex items-center justify-between border-b border-white/10 pb-3">
-            <h3 className="text-lg font-semibold text-white tracking-tight">{title}</h3>
-            <button
-              onClick={onClose}
-              className="rounded-lg p-1 text-white/40 hover:bg-white/10 hover:text-white transition"
-            >
-              ✕
-            </button>
+    <dialog
+      ref={dialog}
+      aria-labelledby={id}
+      onCancel={(e) => {
+        e.preventDefault();
+        onClose();
+      }}
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+      className={`ui m-auto max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] ${WIDTHS[maxWidth]} animate-enter overflow-hidden rounded-xl border border-line bg-surface p-0 text-ink shadow-popover backdrop:bg-scrim open:flex`}
+    >
+      <div className="flex min-h-0 w-full flex-col">
+        <div className="flex items-start justify-between gap-4 border-b border-line px-5 py-3">
+          <div className="min-w-0 py-1">
+            <h2 id={id} className="text-base font-semibold text-ink">
+              {title}
+            </h2>
+            {description && <p className="mt-0.5 text-[13px] text-ink-muted">{description}</p>}
           </div>
-        )}
-        {children}
+          <IconButton icon="close" label="Close" onClick={onClose} className="-mr-2" />
+        </div>
+        <div className="min-h-0 flex-1 overflow-y-auto p-5">{children}</div>
+        {footer && <div className="flex flex-wrap items-center justify-end gap-2 border-t border-line px-5 py-3">{footer}</div>}
       </div>
-    </div>
+    </dialog>
   );
 }

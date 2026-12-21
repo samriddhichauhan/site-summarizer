@@ -1,68 +1,73 @@
 "use client";
 
-import React, { createContext, useContext, useState, useCallback } from "react";
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { IconButton } from "./Button";
+import { Icon, type IconName } from "./Icon";
 
 export type ToastType = "success" | "error" | "info";
 
-export interface ToastItem {
-  id: string;
+interface ToastItem {
+  id: number;
   message: string;
   type: ToastType;
 }
 
-interface ToastContextType {
-  toast: (message: string, type?: ToastType) => void;
-}
+type ShowToast = (message: string, type?: ToastType) => void;
+const ToastContext = createContext<{ toast: ShowToast } | undefined>(undefined);
 
-const ToastContext = createContext<ToastContextType | undefined>(undefined);
+const STYLE: Record<ToastType, { icon: IconName; color: string; ms: number }> = {
+  success: { icon: "check", color: "text-positive", ms: 4_000 },
+  info: { icon: "alert", color: "text-ink-muted", ms: 4_000 },
+  error: { icon: "alert", color: "text-negative", ms: 8_000 },
+};
 
 export function ToastProvider({ children }: { children: React.ReactNode }) {
   const [toasts, setToasts] = useState<ToastItem[]>([]);
+  const nextId = useRef(0);
+  const region = useRef<HTMLDivElement>(null);
 
-  const addToast = useCallback((message: string, type: ToastType = "info") => {
-    const id = Math.random().toString(36).substring(2, 9);
-    setToasts((prev) => [...prev, { id, message, type }]);
+  const remove = useCallback((id: number) => setToasts((all) => all.filter((t) => t.id !== id)), []);
+  const toast = useCallback<ShowToast>(
+    (message, type = "info") => {
+      const id = nextId.current++;
+      setToasts((all) => [...all.slice(-2), { id, message, type }]);
+      setTimeout(() => remove(id), STYLE[type].ms);
+    },
+    [remove]
+  );
+  const context = useMemo(() => ({ toast }), [toast]);
 
-    setTimeout(() => {
-      setToasts((prev) => prev.filter((t) => t.id !== id));
-    }, 4000);
-  }, []);
-
-  const removeToast = (id: string) => {
-    setToasts((prev) => prev.filter((t) => t.id !== id));
-  };
+  // Opening the popover again puts it above a dialog that was opened in the meantime.
+  useEffect(() => {
+    const el = region.current;
+    if (!el?.showPopover) return;
+    if (el.matches(":popover-open")) el.hidePopover();
+    if (toasts.length > 0) el.showPopover();
+  }, [toasts]);
 
   return (
-    <ToastContext.Provider value={{ toast: addToast }}>
+    <ToastContext.Provider value={context}>
       {children}
-      <div className="fixed bottom-5 right-5 z-50 flex flex-col gap-2 max-w-md w-full px-4 pointer-events-none">
-        {toasts.map((t) => (
-          <div
-            key={t.id}
-            className={`pointer-events-auto flex items-center justify-between gap-3 px-4 py-3 rounded-xl border text-sm font-medium shadow-2xl backdrop-blur-xl transition-all duration-300 animate-in slide-in-from-bottom-5 ${
-              t.type === "success"
-                ? "bg-emerald-950/80 border-emerald-500/40 text-emerald-200"
-                : t.type === "error"
-                ? "bg-rose-950/80 border-rose-500/40 text-rose-200"
-                : "bg-slate-900/90 border-slate-700 text-slate-200"
-            }`}
-          >
-            <div className="flex items-center gap-2.5">
-              <span className="shrink-0">
-                {t.type === "success" && "✓"}
-                {t.type === "error" && "✕"}
-                {t.type === "info" && "ℹ"}
-              </span>
-              <p className="leading-snug">{t.message}</p>
-            </div>
-            <button
-              onClick={() => removeToast(t.id)}
-              className="text-white/40 hover:text-white shrink-0 text-base font-bold transition"
+      <div
+        ref={region}
+        popover="manual"
+        role="status"
+        className="ui pointer-events-none fixed inset-auto bottom-4 left-4 right-4 m-0 w-auto overflow-visible border-0 bg-transparent p-0 sm:left-auto sm:w-96"
+      >
+        <div className="flex flex-col gap-2">
+          {toasts.map((t) => (
+            <div
+              key={t.id}
+              className="pointer-events-auto flex items-start gap-2.5 rounded-xl border border-line bg-surface py-1.5 pl-4 pr-1.5 text-ink shadow-popover"
             >
-              ×
-            </button>
-          </div>
-        ))}
+              <span className={`py-2.5 ${STYLE[t.type].color}`}>
+                <Icon name={STYLE[t.type].icon} />
+              </span>
+              <p className="min-w-0 flex-1 break-words py-2 text-sm leading-snug">{t.message}</p>
+              <IconButton icon="close" label="Dismiss" onClick={() => remove(t.id)} />
+            </div>
+          ))}
+        </div>
       </div>
     </ToastContext.Provider>
   );
@@ -70,8 +75,6 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
 
 export function useToast() {
   const context = useContext(ToastContext);
-  if (!context) {
-    throw new Error("useToast must be used within a ToastProvider");
-  }
+  if (!context) throw new Error("useToast must be used within a ToastProvider");
   return context;
 }

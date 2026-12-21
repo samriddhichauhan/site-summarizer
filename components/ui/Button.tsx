@@ -5,6 +5,7 @@ const VARIANTS = {
   primary: "bg-accent text-on-accent shadow-card hover:bg-accent-hover",
   secondary: "border border-line-strong bg-surface text-ink shadow-card hover:bg-subtle",
   ghost: "text-ink-muted hover:bg-subtle hover:text-ink",
+  danger: "border border-line-strong bg-surface text-negative shadow-card hover:bg-negative-soft",
 };
 
 const SIZES = {
@@ -59,7 +60,7 @@ export function IconButton({ icon, label, className = "", ...rest }: IconButtonP
       aria-label={label}
       title={label}
       {...rest}
-      className={`inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-ink-muted transition-colors hover:bg-subtle hover:text-ink ${className}`}
+      className={`inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-ink-muted transition-colors enabled:hover:bg-subtle enabled:hover:text-ink disabled:opacity-40 ${className}`}
     >
       <Icon name={icon} className="h-[18px] w-[18px]" />
     </button>
