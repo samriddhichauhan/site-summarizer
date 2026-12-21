@@ -44,6 +44,7 @@ const POLICY: Record<string, Partial<Record<string, RouteAccess>>> = {
   "/api/v1/extract-structured": { POST: "api" },
   "/api/v1/extractions": { GET: "api" },
   "/api/v1/export": { GET: "api" },
+  "/api/health": { GET: "public" },
   "/api/v1/datasets": { GET: "api", POST: "api" },
   "/api/v1/datasets/[id]": { GET: "api", PATCH: "api", DELETE: "api" },
   "/api/v1/workflows": { GET: "api", POST: "api", DELETE: "api" },
