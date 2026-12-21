@@ -6,7 +6,7 @@ import { goTo } from "@/lib/hooks/useView";
 export function QuickActions({ onCrawl }: { onCrawl: () => void }) {
   const actions: { label: string; description: string; icon: IconName; run: () => void }[] = [
     { label: "Scrape a website", description: "Save a page, or extract custom fields", icon: "globe", run: () => goTo("scraper") },
-    { label: "Create a dataset", description: "Clean your articles and save the rows", icon: "database", run: () => goTo("datasets") },
+    { label: "Create a dataset", description: "From articles, files or a list of pages", icon: "database", run: () => goTo("datasets") },
     { label: "Start a crawl", description: "Collect many pages from one domain", icon: "crawl", run: onCrawl },
     { label: "Ask AI", description: "Chat with your articles and datasets", icon: "sparkles", run: () => goTo("assistant") },
     { label: "Create a workflow", description: "Run several steps on one URL", icon: "workflow", run: () => goTo("workflows") },

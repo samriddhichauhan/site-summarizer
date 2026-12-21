@@ -9,6 +9,7 @@ import { QuickActions } from "./QuickActions";
 import { RecentDatasets } from "./RecentDatasets";
 import { StartPanel } from "./StartPanel";
 import { StatCards, StatCardsSkeleton } from "./StatCards";
+import { Attention } from "./Attention";
 
 interface OverviewProps extends React.ComponentProps<typeof StartPanel> {
   /** Changes whenever new data was collected, to load the numbers again. */
@@ -44,7 +45,7 @@ export function Overview({ dataVersion, onRetryScrape, onOpenNote, onOpenDataset
   }, [load, dataVersion]);
 
   // Follow work that is still running.
-  const running = data?.activity.some((a) => a.status === "running") ?? false;
+  const running = (data?.activity.some((a) => a.status === "running") || (data?.stats.activeCrawls ?? 0) > 0) ?? false;
   useEffect(() => {
     if (!running) return;
     const timer = setInterval(() => void load(), 5_000);
@@ -83,9 +84,10 @@ export function Overview({ dataVersion, onRetryScrape, onOpenNote, onOpenDataset
               {retry}
             </div>
           )}
+          {data && <Attention stats={data.stats} />}
           <div aria-busy={!data}>{data ? <StatCards stats={data.stats} /> : <StatCardsSkeleton />}</div>
           <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
-            <ActivityFeed items={data?.activity ?? null} busy={start.scraping} onOpenNote={onOpenNote} onRetry={onRetryScrape} />
+            <ActivityFeed items={data?.activity ?? null} weekCount={data?.stats.activityLast7Days} busy={start.scraping} onOpenNote={onOpenNote} onRetry={onRetryScrape} />
             <QuickActions onCrawl={start.onCrawl} />
           </div>
           <RecentDatasets datasets={data?.datasets ?? null} onOpen={onOpenDataset} />

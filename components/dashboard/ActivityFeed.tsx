@@ -28,12 +28,14 @@ const STATUSES: Record<ActivityStatus, { label: string; tone: BadgeTone }> = {
 
 interface ActivityFeedProps {
   items: ActivityItem[] | null;
+  /** Events in the last 7 days. */
+  weekCount?: number;
   busy: boolean;
   onOpenNote: (id: number) => void;
   onRetry: (url: string) => void;
 }
 
-export function ActivityFeed({ items, busy, onOpenNote, onRetry }: ActivityFeedProps) {
+export function ActivityFeed({ items, weekCount, busy, onOpenNote, onRetry }: ActivityFeedProps) {
   function mainAction(item: ActivityItem) {
     if (item.noteId !== null) {
       const id = item.noteId;
@@ -50,6 +52,7 @@ export function ActivityFeed({ items, busy, onOpenNote, onRetry }: ActivityFeedP
     <Card>
       <CardHeader
         title="Recent activity"
+        description={weekCount === undefined ? undefined : `${weekCount.toLocaleString("en")} ${weekCount === 1 ? "event" : "events"} in the last 7 days`}
         action={
           <a href="#articles" className="text-[13px] font-medium text-accent-ink hover:underline">
             All articles

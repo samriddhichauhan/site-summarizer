@@ -11,10 +11,10 @@ function cardsFor(s: DashboardStats): { label: string; value: number; hint: stri
   return [
     { label: "Scraped pages", value: s.scrapedPages, hint: `${n(s.savedArticles)} saved as articles`, icon: "article", view: "articles" },
     { label: "Datasets", value: s.datasets, hint: s.datasets ? `${count(s.datasetRows, "row")} in total` : "None created yet", icon: "database", view: "datasets" },
+    { label: "Crawls", value: s.crawls, hint: s.activeCrawls ? `${n(s.activeCrawls)} running now` : s.crawls ? `${count(s.crawledPages, "page")} visited` : "None started yet", icon: "crawl", view: "crawler" },
     { label: "Extracted records", value: s.extractedRecords, hint: s.extractionRuns ? `From ${count(s.extractionRuns, "extraction")}` : "No extractions yet", icon: "layers", view: "scraper" },
     { label: "Active workflows", value: s.activeWorkflows, hint: s.totalWorkflows ? `Of ${n(s.totalWorkflows)} in total` : "None created yet", icon: "workflow", view: "workflows" },
-    { label: "Monitored websites", value: s.monitoredSites, hint: s.monitoredSites ? `${n(s.sitesChanged)} with changes` : "None added yet", icon: "activity", view: "monitoring" },
-    { label: "Recent activity", value: s.activityLast7Days, hint: "Events in the last 7 days", icon: "clock", view: null },
+    { label: "Monitored pages", value: s.monitoredSites, hint: s.monitoredSites ? `${n(s.sitesChanged)} with changes to review` : "None added yet", icon: "activity", view: "monitoring" },
   ];
 }
 
