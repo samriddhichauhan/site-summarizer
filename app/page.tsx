@@ -60,6 +60,7 @@ function MainDashboard() {
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const [crawlUrl, setCrawlUrl] = useState("");
   const [datasetId, setDatasetId] = useState<number | null>(null);
+  const [assistantTopic, setAssistantTopic] = useState("library");
 
   // Raised whenever saved data changed, so the overview loads its numbers again
   const [dataVersion, setDataVersion] = useState(0);
@@ -417,7 +418,7 @@ function MainDashboard() {
 
         {view === "integrations" && <IntegrationsManager />}
 
-        {view === "assistant" && <AiAssistant selectedModel={selectedModel} />}
+        {view === "assistant" && <AiAssistant selectedModel={selectedModel} topic={assistantTopic} onTopicChange={setAssistantTopic} />}
       </AppShell>
 
       {isSearchOpen && (

@@ -1,6 +1,8 @@
 "use client";
 
 import React, { useState } from "react";
+import { Button } from "@/components/ui/Button";
+import { textareaClass } from "@/components/ui/Field";
 import type { QuickPrompt } from "@/types/chat";
 
 interface ChatComposerProps {
@@ -12,46 +14,47 @@ interface ChatComposerProps {
 
 export function ChatComposer({ quickPrompts, placeholder, busy, onSend }: ChatComposerProps) {
   const [text, setText] = useState("");
+
+  function send() {
+    if (busy || !text.trim()) return;
+    onSend(text);
+    setText("");
+  }
+
   return (
-    <>
-      <div className="flex flex-wrap gap-1.5 mb-3">
+    <div className="space-y-3 border-t border-line p-3 sm:p-4">
+      <div className="flex gap-1.5 overflow-x-auto pb-0.5" role="group" aria-label="Suggested questions">
         {quickPrompts.map((qp) => (
-          <button
-            key={qp.label}
-            onClick={() => onSend(qp.prompt)}
-            disabled={busy}
-            className="rounded-lg border border-white/10 bg-white/[0.03] px-2.5 py-1 text-[11px] text-white/70 hover:bg-white/10 hover:text-white transition disabled:opacity-40"
-          >
+          <Button key={qp.label} size="sm" onClick={() => onSend(qp.prompt)} disabled={busy} title={qp.prompt} className="shrink-0">
             {qp.label}
-          </button>
+          </Button>
         ))}
       </div>
       <form
         onSubmit={(e) => {
           e.preventDefault();
-          if (busy || !text.trim()) return;
-          onSend(text);
-          setText("");
+          send();
         }}
-        className="flex gap-2"
+        className="flex items-end gap-2"
       >
-        <input
-          type="text"
+        <textarea
           aria-label={placeholder}
           placeholder={placeholder}
+          rows={Math.min(5, Math.max(1, text.split("\n").length))}
           value={text}
           maxLength={4000}
           onChange={(e) => setText(e.target.value)}
-          className="h-11 flex-1 min-w-0 rounded-xl border border-white/10 bg-black/50 px-3.5 text-xs text-white placeholder:text-white/30 outline-none focus:border-indigo-500/50"
+          onKeyDown={(e) => {
+            if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing) return;
+            e.preventDefault();
+            send();
+          }}
+          className={`${textareaClass} min-w-0 flex-1 resize-none`}
         />
-        <button
-          type="submit"
-          disabled={busy || !text.trim()}
-          className="h-11 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-xs font-bold text-white transition disabled:opacity-40 shrink-0"
-        >
+        <Button type="submit" variant="primary" icon="send" disabled={busy || !text.trim()} className="h-11!">
           Send
-        </button>
+        </Button>
       </form>
-    </>
+    </div>
   );
 }

@@ -11,13 +11,15 @@ interface UseAiChatOptions {
   /** Fields sent along with every message (scope, noteId...). */
   payload: Record<string, unknown>;
   model: string;
+  /** Called after an answer was saved. */
+  onAnswered?: () => void;
 }
 
 /**
  * Chat state for one conversation. Mount it with a `key` per conversation, so
  * switching conversations starts clean and stops a running answer.
  */
-export function useAiChat({ historyUrl, sendUrl, payload, model }: UseAiChatOptions) {
+export function useAiChat({ historyUrl, sendUrl, payload, model, onAnswered }: UseAiChatOptions) {
   const [messages, setMessages] = useState<ChatMessageItem[]>([]);
   const [historyState, setHistoryState] = useState<"loading" | "ready" | "failed">("loading");
   const [pending, setPending] = useState<{ question: string; answer: string; status: string } | null>(null);
@@ -69,6 +71,7 @@ export function useAiChat({ historyUrl, sendUrl, payload, model }: UseAiChatOpti
         else if (event.type === "token") setPending((p) => p && { ...p, answer: p.answer + event.text });
       });
       setMessages((prev) => [...prev, { role: "user", content: question }, { role: "assistant", content, meta }]);
+      onAnswered?.();
     } catch (err) {
       // A partial answer is dropped: it is not saved and may be misleading.
       setFailed({
