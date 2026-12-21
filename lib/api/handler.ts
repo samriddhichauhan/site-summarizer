@@ -43,6 +43,12 @@ export type RouteHandler = ((req: Request, ctx: NextRouteContext<any>) => Promis
 
 export const ROUTE_OPTIONS = Symbol.for("dataforge.routeOptions");
 
+/** Requests slower than this are logged as warnings (API_SLOW_MS, default 10 seconds). */
+function slowRequestMs(): number {
+  const configured = Number(process.env.API_SLOW_MS);
+  return Number.isFinite(configured) && configured > 0 ? configured : 10_000;
+}
+
 export function getRouteOptions(handler: unknown): RouteOptions | undefined {
   return (handler as RouteHandler | undefined)?.[ROUTE_OPTIONS];
 }
@@ -167,13 +173,17 @@ export function apiRoute<P = Record<string, string>>(
       status = response.status;
       return response;
     } finally {
+      const durationMs = Date.now() - startedAt;
+      const fields = { requestId, route: options.route, method: req.method, status, durationMs };
+      if (durationMs >= slowRequestMs()) logger.warn("api.slow_request", fields);
+      else logger.debug("api.request", fields);
       if (loggedKeyId !== null && status !== 429) {
         await ApiKeyService.logRequest(
           loggedKeyId,
           options.route,
           req.method,
           status,
-          Date.now() - startedAt,
+          durationMs,
           clientIp(req)
         );
       }
