@@ -192,7 +192,7 @@ function MainDashboard() {
     }
   }
 
-  function openDataset(id: number) {
+  function openDataset(id: number | null) {
     setDatasetId(id);
     goTo("datasets");
   }
@@ -404,9 +404,16 @@ function MainDashboard() {
 
         {view === "datasets" && (
           <DatasetStudio
-            key={datasetId}
-            initialDatasetId={datasetId}
+            openId={datasetId}
+            onOpen={openDataset}
+            collections={collections}
+            dataVersion={dataVersion}
             onOpenDatasetBuilder={() => setIsDatasetBuilderOpen(true)}
+            onAsk={(id) => {
+              setAssistantTopic(`dataset:${id}`);
+              goTo("assistant");
+            }}
+            onChanged={refreshOverview}
           />
         )}
 
@@ -459,15 +466,18 @@ function MainDashboard() {
       />
 
       {/* Dataset Builder Modal */}
-      <DatasetBuilderModal
-        isOpen={isDatasetBuilderOpen}
-        onClose={() => setIsDatasetBuilderOpen(false)}
-        collections={collections}
-        onRefreshData={() => {
-          fetchNotes();
-          refreshOverview();
-        }}
-      />
+      {isDatasetBuilderOpen && (
+        <DatasetBuilderModal
+          onClose={() => setIsDatasetBuilderOpen(false)}
+          collections={collections}
+          selectedModel={selectedModel}
+          onChanged={() => {
+            fetchNotes();
+            refreshOverview();
+          }}
+          onOpenDataset={openDataset}
+        />
+      )}
 
       {/* AI Structured Extraction Modal */}
       <StructuredExtractionModal
