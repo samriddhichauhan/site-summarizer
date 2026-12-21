@@ -164,12 +164,13 @@ created_at: "${note.createdAt || new Date().toISOString()}"
   return md;
 }
 
-export function generateCSV(notes: Note[]): string {
+export function generateCSV(notes: Note[], forExcel = false): string {
   const headers = ["ID", "Title", "URL", "Domain", "ReadingTime", "Difficulty", "TLDR", "Summary", "CreatedAt"];
   const escapeCsv = (str: string | null | undefined) => {
     if (!str) return '""';
-    const escaped = String(str).replace(/"/g, '""');
-    return `"${escaped}"`;
+    // Excel runs cells that start with these characters as formulas; page text must not be able to.
+    const safe = forExcel && /^[=+\-@\t\r]/.test(str) ? `'${str}` : String(str);
+    return `"${safe.replace(/"/g, '""')}"`;
   };
 
   const rows = notes.map((n) => [
@@ -190,7 +191,7 @@ export function generateCSV(notes: Note[]): string {
 export function generateExcelCSV(notes: Note[]): string {
   // UTF-8 BOM prefix for Excel compatibility
   const BOM = "\uFEFF";
-  return BOM + generateCSV(notes);
+  return BOM + generateCSV(notes, true);
 }
 
 export function generateSQL(notes: Note[]): string {
