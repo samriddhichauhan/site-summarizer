@@ -15,11 +15,20 @@ export const GET = apiRoute({ access: "session", route: "/api/v1/integrations" }
 export const POST = apiRoute({ access: "session", route: "/api/v1/integrations" }, async ({ req }) => {
   const body = await readJsonBody(req, { maxBytes: 256 * 1024 });
 
-  if (body.action === "trigger") {
-    const res = await IntegrationService.triggerWebhook(requiredId(body.integrationId, "integrationId"), body.data ?? null);
+  const action = optionalEnum(body.action, "action", ["trigger", "enable", "disable"] as const);
+  if (action) {
+    const id = requiredId(body.integrationId, "integrationId");
+    if (action !== "trigger") {
+      await IntegrationService.setEnabled(id, action === "enable");
+      return NextResponse.json({ success: true });
+    }
+    // Sends a saved dataset, or the given data.
+    const res =
+      body.datasetId != null
+        ? await IntegrationService.sendDataset(id, requiredId(body.datasetId, "datasetId"))
+        : await IntegrationService.triggerWebhook(id, body.data ?? null);
     return NextResponse.json(res);
   }
-  if (body.action !== undefined) throw badRequest("'action' must be 'trigger' or omitted.");
 
   const name = requiredString(body.name, "name", { max: 100 });
   const provider = optionalEnum(body.provider, "provider", INTEGRATION_PROVIDERS);

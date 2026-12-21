@@ -1,8 +1,9 @@
 import { prisma } from "@/lib/prisma";
-import { badRequest, notFound } from "@/lib/api/errors";
+import { badRequest, conflict, notFound, publicMessage, unprocessable } from "@/lib/api/errors";
 import { assertPublicUrl } from "@/lib/security/url-guard";
 import { safePostJson } from "@/lib/security/safe-http";
 import { logger } from "@/lib/logger";
+import { DatasetService } from "@/services/dataset.service";
 
 export const INTEGRATION_PROVIDERS = [
   "webhook",
@@ -15,7 +16,11 @@ export const INTEGRATION_PROVIDERS = [
 ] as const;
 export type IntegrationProvider = (typeof INTEGRATION_PROVIDERS)[number];
 
+/** The providers data can really be sent to. The others are refused instead of pretending to work. */
 const WEBHOOK_PROVIDERS: IntegrationProvider[] = ["webhook", "slack"];
+/** safePostJson refuses bodies over 1 MB; this leaves room for the rest of the message. */
+const MAX_PAYLOAD_CHARS = 900_000;
+const SLACK_PREVIEW_ROWS = 5;
 
 /** Masks a URL so it can be shown without revealing its secret path or query. */
 export function maskUrl(raw: unknown): string | null {
@@ -36,6 +41,8 @@ function toPublicIntegration(record: {
   configJson: string;
   isEnabled: boolean;
   lastSyncAt: Date | null;
+  lastError: string | null;
+  lastErrorAt: Date | null;
   createdAt: Date;
   updatedAt: Date;
 }) {
@@ -66,8 +73,8 @@ export class IntegrationService {
         throw badRequest("A webhook URL is required for this provider.");
       }
       cleanConfig.webhookUrl = (await assertPublicUrl(cleanConfig.webhookUrl, "webhookUrl")).href;
-    } else if (cleanConfig.webhookUrl !== undefined) {
-      cleanConfig.webhookUrl = (await assertPublicUrl(cleanConfig.webhookUrl, "webhookUrl")).href;
+    } else {
+      throw unprocessable("Sending to this service is not supported yet. Use a webhook, for example from Zapier or Make, to reach it.");
     }
 
     const record = await prisma.integrationConfig.create({
@@ -87,11 +94,26 @@ export class IntegrationService {
     return records.map(toPublicIntegration);
   }
 
+  static async setEnabled(id: number, isEnabled: boolean) {
+    const { count } = await prisma.integrationConfig.updateMany({ where: { id }, data: { isEnabled } });
+    if (count === 0) throw notFound("Integration not found.");
+  }
+
+  /** Sends the rows of a dataset. Slack gets a short preview, a webhook gets every row. */
+  static async sendDataset(integrationId: number, datasetId: number) {
+    const { name, rowCount, rows } = await DatasetService.get(datasetId);
+    if (JSON.stringify(rows).length > MAX_PAYLOAD_CHARS) {
+      throw unprocessable("This dataset is too large to send in one message (limit about 900 KB). Export it as a file instead.");
+    }
+    const integration = await prisma.integrationConfig.findUnique({ where: { id: integrationId }, select: { provider: true } });
+    const sent = integration?.provider === "slack" ? rows.slice(0, SLACK_PREVIEW_ROWS) : rows;
+    return this.triggerWebhook(integrationId, { dataset: { id: datasetId, name, rowCount }, rows: sent });
+  }
+
   static async triggerWebhook(integrationId: number, data: unknown) {
     const integration = await prisma.integrationConfig.findUnique({ where: { id: integrationId } });
-    if (!integration || !integration.isEnabled) {
-      throw notFound("Integration not found or disabled.");
-    }
+    if (!integration) throw notFound("Integration not found.");
+    if (!integration.isEnabled) throw conflict("This integration is turned off. Turn it on to send data.");
 
     let config: Record<string, unknown> = {};
     try {
@@ -112,20 +134,29 @@ export class IntegrationService {
           : { event: "dataforge.data_collected", data, timestamp: new Date().toISOString() };
 
       // Re-validated at send time: DNS may have changed since the URL was saved.
-      await safePostJson(webhookUrl, payload, { timeoutMs: 10000 });
+      try {
+        await safePostJson(webhookUrl, payload, { timeoutMs: 10000 });
+      } catch (error) {
+        await prisma.integrationConfig.updateMany({
+          where: { id: integration.id },
+          data: { lastError: publicMessage(error, "The message could not be delivered."), lastErrorAt: new Date() },
+        });
+        throw error;
+      }
 
       await prisma.integrationConfig.update({
         where: { id: integration.id },
-        data: { lastSyncAt: new Date() },
+        data: { lastSyncAt: new Date(), lastError: null, lastErrorAt: null },
       });
 
-      return { success: true, message: `Successfully dispatched payload to ${integration.provider}.` };
+      return { success: true, message: `Delivered to ${integration.name}.` };
     }
 
-    return { success: true, message: `Integration ${integration.name} simulated payload sync.` };
+    throw unprocessable("Sending to this service is not supported yet. Nothing was sent.");
   }
 
   static async deleteIntegration(id: number) {
-    return await prisma.integrationConfig.delete({ where: { id } });
+    const { count } = await prisma.integrationConfig.deleteMany({ where: { id } });
+    if (count === 0) throw notFound("Integration not found.");
   }
 }
