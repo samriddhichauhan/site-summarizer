@@ -176,9 +176,47 @@ export const GET = apiRoute({ access: "public", route: "/api/v1/docs" }, async (
       "/export": {
         get: {
           summary: "Export dataset in multiple formats",
-          description: "Export knowledge base in CSV, Excel, JSONL, Parquet, SQL, or Markdown formats.",
+          description: "Export saved articles; ?format= chooses the format and ?collectionId= limits it to one folder.",
           responses: { 200: { description: "File download payload" } },
         },
+      },
+      "/datasets": {
+        get: { summary: "List datasets", description: "Name, description, row count and dates of each dataset, newest first.", responses: { 200: { description: "{ datasets }" } } },
+        post: {
+          summary: "Create a dataset",
+          description:
+            'Send { name, description?, rows } with rows as a list of objects (at most 10,000 rows and 200 columns), or { name, source: "articles", collectionId?, articleIds? } to build one from saved articles. Needs the write scope.',
+          responses: { 200: { description: "{ dataset } with its rows" }, 400: { description: "The rows are not a list of objects, or too large" } },
+        },
+      },
+      "/datasets/{id}": {
+        get: { summary: "Read a dataset", responses: { 200: { description: "{ dataset } with its rows" }, 404: { description: "No such dataset" } } },
+        patch: {
+          summary: "Change a dataset",
+          description: "Send any of name, description and rows. Send the updatedAt you last read to make sure nobody saved in between.",
+          responses: { 200: { description: "{ dataset }" }, 409: { description: "Someone saved a newer version since updatedAt (code conflict)" } },
+        },
+        delete: { summary: "Delete a dataset", responses: { 200: { description: "Deleted" }, 404: { description: "No such dataset" } } },
+      },
+      "/workflows": {
+        get: { summary: "List workflows with their latest runs", description: "Use ?runId= for one run with its steps, log and output.", responses: { 200: { description: "{ pipelines } or { run }" } } },
+        post: {
+          summary: "Create or run a workflow",
+          description:
+            'Send { name, nodes } to create one (1 to 20 steps: scrape, clean, extract, summarize, embed, export). Send { action: "execute", pipelineId, url, background? } to run it: with background true the run starts and { run } comes back at once; follow it with GET ?runId=.',
+          responses: { 200: { description: "The workflow, the started run, or the finished run with the status of each step" } },
+        },
+        delete: { summary: "Delete a workflow", description: "?id= names it.", responses: { 200: { description: "Deleted" } } },
+      },
+      "/monitor": {
+        get: { summary: "List monitored pages", description: "Each page with its status, last error, next check and recent checks with the lines that changed.", responses: { 200: { description: "{ sites }" } } },
+        post: {
+          summary: "Watch a page, or act on one",
+          description:
+            "Send { url, name?, frequencyHours (1-720) } to start watching a page. Send { action, siteId } with action check, pause, resume or acknowledge (mark a change as reviewed).",
+          responses: { 200: { description: "{ site }, or for a check { data: { site, snapshot, hasChanges } }" }, 409: { description: "A check of this page is already running" } },
+        },
+        delete: { summary: "Stop watching a page", description: "?id= names it.", responses: { 200: { description: "Deleted" } } },
       },
     },
   };
