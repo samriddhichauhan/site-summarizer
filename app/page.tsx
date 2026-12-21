@@ -411,7 +411,7 @@ function MainDashboard() {
 
         {view === "workflows" && <WorkflowBuilder />}
 
-        {view === "monitoring" && <SiteMonitorManager />}
+        {view === "monitoring" && <SiteMonitorManager onChanged={refreshOverview} />}
 
         {view === "developer" && <ApiKeysManager onOpenPlayground={() => setIsPlaygroundOpen(true)} />}
 
