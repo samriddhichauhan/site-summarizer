@@ -56,6 +56,8 @@ function MainDashboard() {
   const [notesLoading, setNotesLoading] = useState(true);
   const [notesError, setNotesError] = useState<string | null>(null);
   const [selectedNote, setSelectedNote] = useState<Note | null>(null);
+  // Opened articles with their text and extracted data, which the list leaves out
+  const [fullNotes, setFullNotes] = useState<Record<number, Note>>({});
   const [reading, setReading] = useState(false);
   const [collections, setCollections] = useState<Collection[]>([]);
   const [searchTerm, setSearchTerm] = useState("");
@@ -128,6 +130,27 @@ function MainDashboard() {
     void Promise.resolve().then(fetchCollections);
   }, [fetchCollections]);
 
+  const selectedId = selectedNote?.id;
+  const selectedLoaded = selectedId === undefined || selectedId in fullNotes;
+  useEffect(() => {
+    if (selectedId === undefined || selectedLoaded) return;
+    const abort = new AbortController();
+    api<{ note: Note }>(`/api/notes/${selectedId}`, { signal: abort.signal })
+      .then(({ note }) => setFullNotes((all) => ({ ...all, [note.id]: note })))
+      .catch((error) => {
+        if (!abort.signal.aborted) toast(`The article could not be loaded. ${errorText(error)}`, "error");
+      });
+    return () => abort.abort();
+  }, [selectedId, selectedLoaded, toast]);
+
+  /** Keeps the full text of an article the server just returned in full. */
+  const keepFull = useCallback((note: Note) => setFullNotes((all) => ({ ...all, [note.id]: note })), []);
+
+  // The list item (current favorite, folder and tags) with the text and data of the full article
+  const full = selectedNote ? fullNotes[selectedNote.id] : undefined;
+  const openedNote: Note | null =
+    selectedNote && (full ? { ...selectedNote, content: full.content, extractedData: full.extractedData } : selectedNote);
+
   useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
@@ -170,6 +193,7 @@ function MainDashboard() {
         warnings: data.warnings ?? [],
       });
       setUrl("");
+      keepFull(data.note);
       setSelectedNote(data.note);
       toast(data.cached && !forceRescrape ? "This page was already saved." : "Page saved as an article.", "success");
       if (fromOverview) {
@@ -194,7 +218,9 @@ function MainDashboard() {
     const loaded = notes.find((n) => n.id === noteId);
     if (loaded) return showNote(loaded);
     try {
-      showNote((await api<{ note: Note }>(`/api/notes/${noteId}`)).note);
+      const { note } = await api<{ note: Note }>(`/api/notes/${noteId}`);
+      keepFull(note);
+      showNote(note);
     } catch (error) {
       toast(errorText(error), "error");
     }
@@ -318,7 +344,7 @@ function MainDashboard() {
           >
             <Workspace
               key={selectedNote?.id}
-              note={selectedNote}
+              note={openedNote}
               selectedModel={selectedModel}
               onOpenReaderMode={() => setReaderOpen(true)}
               onEditNote={() => selectedNote && setNoteToEdit(selectedNote)}
@@ -378,7 +404,7 @@ function MainDashboard() {
         />
       )}
 
-      {readerOpen && selectedNote && <ReaderMode note={selectedNote} onClose={() => setReaderOpen(false)} />}
+      {readerOpen && openedNote && <ReaderMode note={openedNote} onClose={() => setReaderOpen(false)} />}
 
       {noteToEdit && (
         <NoteEditModal
@@ -387,6 +413,7 @@ function MainDashboard() {
           onClose={() => setNoteToEdit(null)}
           onSaved={(saved) => {
             setNoteToEdit(null);
+            keepFull(saved);
             setSelectedNote(saved);
             toast("Article saved.", "success");
             refreshOverview();

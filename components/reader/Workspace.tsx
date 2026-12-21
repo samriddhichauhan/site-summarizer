@@ -15,6 +15,7 @@ import { useCopy } from "@/lib/hooks/useCopy";
 import { downloadFile, generateCSV, generateJSONL, generateMarkdown, generatePDF, parseJsonArray } from "@/lib/utils";
 import type { Note } from "@/types/note";
 import type { ExtractedSmartData } from "@/types/scraper";
+import { Skeleton } from "@/components/ui/Skeleton";
 import { SmartData } from "./SmartData";
 
 type Tab = "summary" | "content" | "data" | "chat";
@@ -62,6 +63,15 @@ export function Workspace({ note, selectedModel, onOpenReaderMode, onEditNote }:
   const takeaways = parseJsonArray(note.takeaways);
   const keywords = parseJsonArray(note.keywords);
   const smartData = parseSmartData(note.extractedData);
+  // The list sends articles without their text and data; they arrive a moment after opening.
+  const loadingFull = note.content === undefined;
+  const loadingBlock = (
+    <div className="space-y-2" role="status" aria-label="Loading the article">
+      <Skeleton className="h-4 w-full" />
+      <Skeleton className="h-4 w-11/12" />
+      <Skeleton className="h-4 w-4/5" />
+    </div>
+  );
   const base = exportFileName(note.title, "csv").replace(/\.csv$/, "");
 
   const exports: { title: string; hint: string; run: (n: Note) => void }[] = [
@@ -104,7 +114,7 @@ export function Workspace({ note, selectedModel, onOpenReaderMode, onEditNote }:
           <Button icon="copy" onClick={() => copy(note.summary || note.tldr || "", "Summary")}>
             Copy summary
           </Button>
-          <Menu label="Export" icon="download" align="left">
+          <Menu label="Export" icon="download" align="left" disabled={loadingFull}>
             {exports.map((x) => (
               <MenuItem
                 key={x.title}
@@ -166,9 +176,12 @@ export function Workspace({ note, selectedModel, onOpenReaderMode, onEditNote }:
             )}
           </div>
         )}
-        {tab === "content" && <div className="whitespace-pre-wrap break-words text-sm leading-relaxed text-ink">{note.content}</div>}
+        {tab === "content" &&
+          (loadingFull ? loadingBlock : <div className="whitespace-pre-wrap break-words text-sm leading-relaxed text-ink">{note.content}</div>)}
         {tab === "data" &&
-          (smartData ? (
+          (loadingFull ? (
+            loadingBlock
+          ) : smartData ? (
             <SmartData data={smartData} />
           ) : (
             <StateMessage icon="layers" title="No extracted data">

@@ -13,7 +13,8 @@ export interface Note {
   takeaways?: string | null; // JSON string of string[]
   keywords?: string | null; // JSON string of string[]
   difficulty?: DifficultyLevel | string | null;
-  content: string;
+  /** Missing in lists (GET /api/notes); load the article by id to get it. Same for extractedData. */
+  content?: string;
   wordCount: number;
   readingTime: number;
   domainName?: string | null;
