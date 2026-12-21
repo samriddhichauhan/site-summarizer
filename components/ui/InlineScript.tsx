@@ -1,6 +1,6 @@
 /**
  * Runs while the browser parses the HTML, before the first paint.
- * See node_modules/next/dist/docs/01-app/02-guides/preventing-flash-before-hydration.md
+ * See node_modules/next/dist/docs/app/guides/preventing-flash-before-hydration.md
  */
 export function InlineScript({ html }: { html: string }) {
   return (

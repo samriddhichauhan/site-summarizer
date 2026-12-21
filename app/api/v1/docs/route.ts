@@ -9,16 +9,12 @@ export const GET = apiRoute({ access: "public", route: "/api/v1/docs" }, async (
       title: "DataForge AI Developer API",
       version: "1.0.0",
       description:
-        "AI-Powered Web Data Collection & Dataset Generation Platform REST API endpoints for scraping, crawling, cleaning, extraction, embeddings, and workflow automation.",
-      contact: {
-        name: "DataForge AI Engineering",
-        url: "https://dataforge.ai",
-      },
+        "REST API for scraping, crawling, cleaning, extraction, embeddings, datasets, workflows and page monitoring. Send an API key in the x-api-key header. Errors are JSON with success: false, message, code and requestId (also in the x-request-id header). Health check without a key: GET /api/health.",
     },
     servers: [
       {
-        url: "http://localhost:3000/api/v1",
-        description: "Local Development Server",
+        url: "/api/v1",
+        description: "This server",
       },
     ],
     security: [{ ApiKeyAuth: [] }],
