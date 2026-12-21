@@ -409,7 +409,7 @@ function MainDashboard() {
           />
         )}
 
-        {view === "workflows" && <WorkflowBuilder />}
+        {view === "workflows" && <WorkflowBuilder selectedModel={selectedModel} onOpenDataset={openDataset} onChanged={refreshOverview} />}
 
         {view === "monitoring" && <SiteMonitorManager onChanged={refreshOverview} />}
 
