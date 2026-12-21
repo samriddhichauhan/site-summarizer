@@ -1,259 +1,249 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
-import { ApiKeyItem, ApiLogItem } from "@/types/platform";
+import React, { useState } from "react";
+import { Badge } from "@/components/ui/Badge";
+import { Button } from "@/components/ui/Button";
+import { Card, CardHeader, StateMessage } from "@/components/ui/Card";
+import { useConfirm } from "@/components/ui/Confirm";
+import { Field, inputClass, Notice } from "@/components/ui/Field";
+import { PageHeader } from "@/components/ui/Page";
+import { Skeleton } from "@/components/ui/Skeleton";
 import { useToast } from "@/components/ui/Toast";
+import { api, errorText } from "@/lib/api-client";
+import { timeAgo } from "@/lib/format";
+import { useApi } from "@/lib/hooks/useApi";
+import { useCopy } from "@/lib/hooks/useCopy";
+import type { ApiKeyItem, ApiLogItem } from "@/types/platform";
 
-export function ApiKeysManager() {
-  const [keys, setKeys] = useState<ApiKeyItem[]>([]);
-  const [logs, setLogs] = useState<ApiLogItem[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [keyName, setKeyName] = useState("");
-  const [rateLimit, setRateLimit] = useState(60);
-  const [scopeMode, setScopeMode] = useState<"readwrite" | "read">("readwrite");
-  const [createdRawKey, setCreatedRawKey] = useState<string | null>(null);
+const RATE_LIMITS = [30, 60, 120, 300, 1000];
+const when = (value: string | Date) => timeAgo(new Date(value).toISOString());
 
-  const { toast } = useToast();
-
-  useEffect(() => {
-    fetchKeys();
-  }, []);
-
-  async function fetchKeys() {
-    try {
-      setLoading(true);
-      const res = await fetch("/api/v1/keys");
-      const data = await res.json();
-      if (data.success) {
-        setKeys(data.keys || []);
-        setLogs(data.recentLogs || []);
-      } else {
-        toast(data.message || "Failed to load API keys.", "error");
-      }
-    } catch {
-      toast("Failed to load API keys.", "error");
-    } finally {
-      setLoading(false);
-    }
-  }
-
-  async function createKey() {
-    if (!keyName.trim()) return;
-
-    try {
-      const res = await fetch("/api/v1/keys", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          name: keyName,
-          rateLimit,
-          scopes: scopeMode === "read" ? ["read"] : ["read", "write"],
-        }),
-      });
-      const data = await res.json();
-
-      if (data.success && data.apiKey) {
-        setCreatedRawKey(data.apiKey.rawKey);
-        setKeyName("");
-        toast("Developer API Key generated successfully!", "success");
-        await fetchKeys();
-      } else {
-        toast(data.message || "Failed to generate API key.", "error");
-      }
-    } catch {
-      toast("Error creating API key.", "error");
-    }
-  }
-
-  async function revokeKey(id: number) {
-    try {
-      const res = await fetch(`/api/v1/keys?id=${id}`, { method: "DELETE" });
-      const data = await res.json();
-      if (data.success) {
-        toast("API Key revoked.", "info");
-        await fetchKeys();
-      } else {
-        toast(data.message || "Failed to revoke API key.", "error");
-      }
-    } catch {
-      toast("Failed to revoke API key.", "error");
-    }
-  }
+export function ApiKeysManager({ onOpenPlayground }: { onOpenPlayground: () => void }) {
+  const { data, error, reload } = useApi<{ keys: ApiKeyItem[]; recentLogs: ApiLogItem[] }>("/api/v1/keys");
+  const [created, setCreated] = useState<string | null>(null);
+  const keys = data?.keys;
+  const active = keys?.filter((k) => k.isActive) ?? [];
+  const revoked = keys?.filter((k) => !k.isActive) ?? [];
+  const names = new Map(keys?.map((k) => [k.id, k.name]));
 
   return (
-    <div className="space-y-6">
-      {/* Generate API Key Card */}
-      <div className="rounded-3xl border border-white/10 bg-[#0f1117] p-6 shadow-xl space-y-4">
-        <div>
-          <span className="text-[10px] font-bold uppercase tracking-wider text-indigo-400">
-            Developer Security
-          </span>
-          <h2 className="text-lg font-bold text-white mt-0.5">Generate Developer API Key</h2>
-          <p className="text-xs text-white/50">
-            Use API keys to authenticate REST requests to <code className="text-indigo-300">/api/v1/*</code> endpoints.
-          </p>
-        </div>
+    <div className="ui space-y-6">
+      <PageHeader
+        title="API Keys"
+        description="Keys let your own programs use the /api/v1 endpoints. Keys are stored hashed, so a key is shown only once, when it is created."
+        action={
+          <Button icon="terminal" onClick={onOpenPlayground}>
+            Try the API
+          </Button>
+        }
+      />
 
-        <div className="flex flex-wrap items-center gap-3">
-          <input
-            type="text"
-            placeholder="Key Description (e.g. Production Backend Agent)"
-            value={keyName}
-            onChange={(e) => setKeyName(e.target.value)}
-            className="h-11 flex-1 min-w-[240px] rounded-2xl border border-white/10 bg-black/40 px-4 text-xs text-white placeholder:text-white/30 outline-none focus:border-indigo-500"
-          />
+      <CreateKeyForm
+        onCreated={async (raw) => {
+          setCreated(raw);
+          await reload();
+        }}
+      />
 
-          <div className="flex items-center gap-2 rounded-2xl border border-white/10 bg-black/40 px-3 py-2 text-xs text-white/70">
-            <span className="text-white/40">Rate Limit:</span>
-            <select
-              value={rateLimit}
-              onChange={(e) => setRateLimit(Number(e.target.value))}
-              className="bg-transparent text-white font-medium outline-none cursor-pointer"
-            >
-              <option value={30} className="bg-slate-900">30 req/min</option>
-              <option value={60} className="bg-slate-900">60 req/min</option>
-              <option value={120} className="bg-slate-900">120 req/min</option>
-              <option value={300} className="bg-slate-900">300 req/min</option>
-            </select>
-          </div>
+      {created && <NewKey rawKey={created} onDone={() => setCreated(null)} />}
 
-          <div className="flex items-center gap-2 rounded-2xl border border-white/10 bg-black/40 px-3 py-2 text-xs text-white/70">
-            <span className="text-white/40">Access:</span>
-            <select
-              value={scopeMode}
-              onChange={(e) => setScopeMode(e.target.value as "readwrite" | "read")}
-              className="bg-transparent text-white font-medium outline-none cursor-pointer"
-            >
-              <option value="readwrite" className="bg-slate-900">Read + write</option>
-              <option value="read" className="bg-slate-900">Read only</option>
-            </select>
-          </div>
+      {error && keys && (
+        <Notice tone="caution" action={<Button size="sm" onClick={reload}>Try again</Button>}>
+          The list could not be refreshed. {error}
+        </Notice>
+      )}
 
-          <button
-            onClick={createKey}
-            disabled={!keyName.trim()}
-            className="h-11 rounded-2xl bg-indigo-600 hover:bg-indigo-500 px-5 text-xs font-bold text-white transition disabled:opacity-40"
-          >
-            Create API Key
-          </button>
-        </div>
-
-        {createdRawKey && (
-          <div className="rounded-2xl border border-emerald-500/30 bg-emerald-500/10 p-4 space-y-2">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-bold text-emerald-400">
-                Copy your API key now. It is stored hashed and will not be shown again:
-              </span>
-              <button
-                onClick={() => {
-                  navigator.clipboard.writeText(createdRawKey);
-                  toast("Copied API Key to clipboard!", "success");
-                }}
-                className="rounded-lg bg-emerald-600 hover:bg-emerald-500 px-3 py-1 text-[11px] font-bold text-white"
-              >
-                Copy Key
-              </button>
+      <Card>
+        <CardHeader title="Active keys" description={keys ? `${active.length} ${active.length === 1 ? "key" : "keys"}` : undefined} />
+        {!keys ? (
+          error ? (
+            <StateMessage tone="error" icon="alert" title="Your API keys could not be loaded" action={<Button icon="refresh" onClick={reload}>Try again</Button>}>
+              {error}
+            </StateMessage>
+          ) : (
+            <div className="space-y-3 p-5" role="status" aria-label="Loading API keys">
+              <Skeleton className="h-10 w-full" />
             </div>
-            <code className="block select-all rounded-xl bg-black/60 p-2.5 font-mono text-xs text-emerald-300">
-              {createdRawKey}
-            </code>
-          </div>
+          )
+        ) : active.length === 0 ? (
+          <StateMessage icon="key" title="No active keys">
+            Create a key above to call the API from a script or another app.
+          </StateMessage>
+        ) : (
+          <ul className="divide-y divide-line">
+            {active.map((k) => (
+              <KeyRow key={k.id} apiKey={k} onRevoked={reload} />
+            ))}
+          </ul>
         )}
-      </div>
+        {revoked.length > 0 && (
+          <details className="border-t border-line">
+            <summary className="px-5 py-3 text-[13px] font-medium text-ink-muted hover:text-ink">Revoked keys ({revoked.length})</summary>
+            <ul className="divide-y divide-line border-t border-line">
+              {revoked.map((k) => (
+                <KeyRow key={k.id} apiKey={k} onRevoked={reload} />
+              ))}
+            </ul>
+          </details>
+        )}
+      </Card>
 
-      {/* Active Keys Table */}
-      <div className="rounded-3xl border border-white/10 bg-[#0f1117] p-6 shadow-xl space-y-4">
-        <h3 className="text-sm font-bold text-white">Active Developer Keys ({keys.length})</h3>
-
-        {loading ? (
-          <div className="py-8 text-center text-xs text-white/40">Loading keys...</div>
-        ) : keys.length > 0 ? (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead>
-                <tr className="border-b border-white/10 text-white/40 font-semibold uppercase tracking-wider text-[10px]">
-                  <th className="pb-3">Name</th>
-                  <th className="pb-3">Key Prefix</th>
-                  <th className="pb-3">Access</th>
-                  <th className="pb-3">Rate Limit</th>
-                  <th className="pb-3">Requests</th>
-                  <th className="pb-3">Created</th>
-                  <th className="pb-3 text-right">Actions</th>
+      <Card>
+        <CardHeader title="Recent requests" description="The last 50 requests made with an API key" />
+        {!data ? null : data.recentLogs.length === 0 ? (
+          <StateMessage icon="activity" title="No requests yet" />
+        ) : (
+          <div className="relative overflow-x-auto">
+            <table className="w-full text-left text-[13px]">
+              <thead className="bg-subtle text-ink-muted">
+                <tr>
+                  <th scope="col" className="px-5 py-2 font-medium">Status</th>
+                  <th scope="col" className="px-3 py-2 font-medium">Request</th>
+                  <th scope="col" className="px-3 py-2 font-medium">Key</th>
+                  <th scope="col" className="px-3 py-2 text-right font-medium">Time</th>
+                  <th scope="col" className="px-5 py-2 text-right font-medium">When</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-white/5 text-white/80">
-                {keys.map((k) => (
-                  <tr key={k.id} className="hover:bg-white/[0.02]">
-                    <td className="py-3 font-semibold text-white">{k.name}</td>
-                    <td className="py-3 font-mono text-indigo-300">{k.keyPrefix}...</td>
-                    <td className="py-3 text-white/70">{k.scopes.split(",").join(" + ")}</td>
-                    <td className="py-3">{k.rateLimit} req/min</td>
-                    <td className="py-3 font-mono text-emerald-400">{k.totalRequests}</td>
-                    <td className="py-3 text-white/50">
-                      {new Date(k.createdAt).toLocaleDateString()}
+              <tbody className="divide-y divide-line">
+                {data.recentLogs.map((log) => (
+                  <tr key={log.id}>
+                    <td className="px-5 py-2">
+                      <Badge tone={log.statusCode < 300 ? "positive" : log.statusCode < 500 ? "caution" : "negative"}>{log.statusCode}</Badge>
                     </td>
-                    <td className="py-3 text-right">
-                      {k.isActive ? (
-                        <button
-                          onClick={() => revokeKey(k.id)}
-                          className="rounded-lg border border-red-500/30 bg-red-500/10 px-2.5 py-1 text-[11px] font-semibold text-red-400 hover:bg-red-500 hover:text-white transition"
-                        >
-                          Revoke
-                        </button>
-                      ) : (
-                        <span className="text-[11px] text-white/30">Revoked</span>
-                      )}
+                    <td className="whitespace-nowrap px-3 py-2 font-mono text-xs text-ink">
+                      {log.method} {log.endpoint}
                     </td>
+                    <td className="whitespace-nowrap px-3 py-2 text-ink-muted">{(log.apiKeyId && names.get(log.apiKeyId)) || "–"}</td>
+                    <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums text-ink-muted">{log.responseTimeMs} ms</td>
+                    <td className="whitespace-nowrap px-5 py-2 text-right text-ink-faint">{when(log.createdAt)}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
-        ) : (
-          <div className="py-6 text-center text-xs text-white/40 border border-dashed border-white/10 rounded-2xl">
-            No developer API keys generated yet.
-          </div>
         )}
-      </div>
-
-      {/* Recent API Request History Logs */}
-      <div className="rounded-3xl border border-white/10 bg-[#0f1117] p-6 shadow-xl space-y-4">
-        <h3 className="text-sm font-bold text-white">Recent API Request Logs ({logs.length})</h3>
-
-        {logs.length > 0 ? (
-          <div className="max-h-[300px] overflow-y-auto space-y-2 pr-1">
-            {logs.map((log) => (
-              <div
-                key={log.id}
-                className="flex items-center justify-between rounded-xl border border-white/5 bg-white/[0.01] p-3 text-xs"
-              >
-                <div className="flex items-center gap-3">
-                  <span
-                    className={`rounded-md px-2 py-0.5 text-[10px] font-bold ${
-                      log.statusCode < 300
-                        ? "bg-emerald-500/10 text-emerald-400 border border-emerald-500/20"
-                        : "bg-red-500/10 text-red-400 border border-red-500/20"
-                    }`}
-                  >
-                    {log.statusCode}
-                  </span>
-                  <span className="font-mono text-indigo-300 font-bold">{log.method}</span>
-                  <span className="font-mono text-white/70">{log.endpoint}</span>
-                </div>
-
-                <div className="flex items-center gap-4 text-white/40">
-                  <span>{log.responseTimeMs} ms</span>
-                  <span>{new Date(log.createdAt).toLocaleTimeString()}</span>
-                </div>
-              </div>
-            ))}
-          </div>
-        ) : (
-          <div className="py-6 text-center text-xs text-white/40 border border-dashed border-white/10 rounded-2xl">
-            No API request logs recorded yet.
-          </div>
-        )}
-      </div>
+      </Card>
     </div>
+  );
+}
+
+function CreateKeyForm({ onCreated }: { onCreated: (rawKey: string) => Promise<void> }) {
+  const [name, setName] = useState("");
+  const [rateLimit, setRateLimit] = useState(60);
+  const [access, setAccess] = useState<"readwrite" | "read">("read");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    setSaving(true);
+    setError(null);
+    try {
+      const { apiKey } = await api<{ apiKey: { rawKey: string } }>("/api/v1/keys", {
+        body: { name: name.trim(), rateLimit, scopes: access === "read" ? ["read"] : ["read", "write"] },
+      });
+      setName("");
+      await onCreated(apiKey.rawKey);
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <Card>
+      <form onSubmit={submit} className="space-y-3 p-5">
+        <div className="grid grid-cols-1 items-end gap-3 sm:grid-cols-2 lg:grid-cols-[minmax(0,1fr)_200px_170px_auto]">
+          <Field label="Key name" hint="Where the key is used, so you know what breaks when you revoke it.">
+            <input value={name} maxLength={100} placeholder="e.g. Reporting script" onChange={(e) => setName(e.target.value)} className={inputClass} />
+          </Field>
+          <Field label="Access" hint="Read only cannot change data.">
+            <select value={access} onChange={(e) => setAccess(e.target.value as typeof access)} className={inputClass}>
+              <option value="read">Read only</option>
+              <option value="readwrite">Read and write</option>
+            </select>
+          </Field>
+          <Field label="Limit" hint="Requests per minute">
+            <select value={rateLimit} onChange={(e) => setRateLimit(Number(e.target.value))} className={inputClass}>
+              {RATE_LIMITS.map((r) => (
+                <option key={r} value={r}>
+                  {r} per minute
+                </option>
+              ))}
+            </select>
+          </Field>
+          <Button type="submit" variant="primary" icon="key" loading={saving} disabled={!name.trim()} className="h-10! lg:mb-5.5">
+            Create key
+          </Button>
+        </div>
+        {error && <Notice>{error}</Notice>}
+      </form>
+    </Card>
+  );
+}
+
+function NewKey({ rawKey, onDone }: { rawKey: string; onDone: () => void }) {
+  const copy = useCopy();
+  return (
+    <div role="alert" className="space-y-3 rounded-xl border border-line bg-positive-soft p-5">
+      <p className="text-sm font-medium text-positive">Copy your new key now. It will not be shown again.</p>
+      <div className="flex flex-col gap-2 sm:flex-row">
+        <code className="min-w-0 flex-1 select-all break-all rounded-lg border border-line bg-surface px-3 py-2.5 font-mono text-[13px] text-ink">{rawKey}</code>
+        <Button variant="primary" icon="copy" onClick={() => copy(rawKey, "API key")} className="h-10!">
+          Copy key
+        </Button>
+        <Button onClick={onDone} className="h-10!">
+          Done
+        </Button>
+      </div>
+      <p className="text-[13px] text-ink-muted">
+        Send it in the <code className="font-mono">x-api-key</code> header. Keep it out of web pages and public code.
+      </p>
+    </div>
+  );
+}
+
+function KeyRow({ apiKey: k, onRevoked }: { apiKey: ApiKeyItem; onRevoked: () => Promise<void> }) {
+  const [busy, setBusy] = useState(false);
+  const confirm = useConfirm();
+  const { toast } = useToast();
+
+  async function revoke() {
+    const ok = await confirm({
+      title: `Revoke “${k.name}”?`,
+      body: "Programs that use this key stop working at once. This cannot be undone.",
+      action: "Revoke key",
+    });
+    if (!ok) return;
+    setBusy(true);
+    try {
+      await api(`/api/v1/keys?id=${k.id}`, { method: "DELETE" });
+      toast("Key revoked.", "success");
+      await onRevoked();
+    } catch (err) {
+      toast(errorText(err), "error");
+      setBusy(false);
+    }
+  }
+
+  return (
+    <li className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-5 py-3">
+      <div className="min-w-0">
+        <p className="flex flex-wrap items-center gap-2 text-sm font-medium text-ink">
+          {k.name}
+          <Badge tone={k.scopes.includes("write") ? "accent" : "neutral"}>{k.scopes.includes("write") ? "Read and write" : "Read only"}</Badge>
+        </p>
+        <p className="mt-0.5 text-[13px] text-ink-faint">
+          <span className="font-mono">{k.keyPrefix}…</span> · {k.rateLimit} per minute · {k.totalRequests.toLocaleString("en")} requests ·{" "}
+          {k.isActive ? (k.lastUsedAt ? `last used ${when(k.lastUsedAt)}` : "never used") : `revoked ${k.revokedAt ? when(k.revokedAt) : ""}`}
+        </p>
+      </div>
+      {k.isActive && (
+        <Button size="sm" variant="danger" loading={busy} onClick={revoke}>
+          Revoke
+        </Button>
+      )}
+    </li>
   );
 }

@@ -413,7 +413,7 @@ function MainDashboard() {
 
         {view === "monitoring" && <SiteMonitorManager />}
 
-        {view === "developer" && <ApiKeysManager />}
+        {view === "developer" && <ApiKeysManager onOpenPlayground={() => setIsPlaygroundOpen(true)} />}
 
         {view === "integrations" && <IntegrationsManager />}
 
